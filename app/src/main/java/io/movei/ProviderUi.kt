@@ -1,0 +1,168 @@
+package io.movei
+
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.input.*
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
+import coil.decode.SvgDecoder
+import coil.request.ImageRequest
+import java.io.File
+
+val Preferences.language get()=label("en-US","es-ES")
+
+@Composable
+fun ProviderStatus(p:Preferences,online:MetadataModel) {
+    val state by online.status.collectAsState()
+    val l=p::label
+    if(state.busy) {
+        LinearProgressIndicator(Modifier.fillMaxWidth())
+        TextButton(onClick=online::cancel) { Text(l("Cancel","Cancelar")) }
+    }
+    if(state.done>0 || state.message==4) {
+        Text(l("Saved","Guardadas")+" · "+state.saved+"    "+l("Review","Revisar")+" · "+state.review)
+    }
+    val text=when(state.message) {
+        0,4 -> ""
+        1 -> l("Connection verified","Conexión verificada")
+        2 -> l("No matches. Try another title.","Sin resultados. Prueba otro título.")
+        3 -> l("Details saved","Ficha guardada")
+        -2 -> l("Canceled","Cancelado")
+        401,403 -> l("Check your TMDB read token.","Revisa tu token de lectura de TMDB.")
+        404 -> l("Title or episode not found.","Título o episodio no encontrado.")
+        429 -> l("TMDB request limit reached. Retry later.","Límite de TMDB alcanzado. Reintenta más tarde.")
+        else -> l("Request failed. Check the connection and retry.","Falló la solicitud. Revisa la conexión e inténtalo de nuevo.")
+    }
+    if(text.isNotEmpty()) Text(text,color=if(state.message in 1..3) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.error)
+}
+
+@Composable
+fun Credentials(p:Preferences,online:MetadataModel,onClose:()->Unit) {
+    val state by online.status.collectAsState()
+    val l=p::label
+    var token by remember { mutableStateOf("") }
+    val links=LocalUriHandler.current
+    val logo=ImageRequest.Builder(LocalContext.current).data("file:///android_asset/tmdb.svg")
+        .decoderFactory(SvgDecoder.Factory()).build()
+    androidx.compose.ui.window.Dialog(onDismissRequest=onClose,properties=DialogProperties(
+        securePolicy=androidx.compose.ui.window.SecureFlagPolicy.SecureOn)) {
+        Surface(shape=MaterialTheme.shapes.medium) {
+            LazyColumn(contentPadding=PaddingValues(18.dp),verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                item { Text(l("Integrations · TMDB","Integraciones · TMDB"),style=MaterialTheme.typography.titleLarge) }
+                item { Text(if(state.linked) l("Token saved on this device","Token guardado en este dispositivo")
+                    else l("Optional · Disconnected","Opcional · Desconectado"),color=MaterialTheme.colorScheme.secondary) }
+                item { Text(l("Only requested searches send titles, language and episode references. Never paths or videos. Disconnecting keeps downloaded details.",
+                    "Solo las búsquedas que solicites envían títulos, idioma y referencias de episodios. Nunca se envían rutas ni videos. Desconectar conserva las fichas."),style=MaterialTheme.typography.bodySmall) }
+                item {
+                    OutlinedTextField(token,{token=it},label={Text("API Read Access Token")},singleLine=true,
+                        keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),
+                        visualTransformation=PasswordVisualTransformation(),enabled=!state.busy)
+                    TextButton({links.openUri("https://www.themoviedb.org/settings/api")}) { Text(l("TMDB API settings","Configuración API de TMDB")) }
+                }
+                item {
+                    Button({online.connect(token,p.language);token=""},enabled=!state.busy && (token.isNotBlank() || state.linked)) {
+                        Text(if(token.isBlank()) l("Test connection","Probar conexión") else l("Test and save","Probar y guardar"))
+                    }
+                    if(state.linked) TextButton({token="";online.disconnect()},enabled=!state.busy) { Text(l("Disconnect","Desconectar")) }
+                    ProviderStatus(p,online)
+                }
+                item {
+                    Text(l("Credits","Créditos"),style=MaterialTheme.typography.labelSmall)
+                    AsyncImage(logo,"TMDB",Modifier.width(86.dp).height(22.dp))
+                    Text("This product uses the TMDB API but is not endorsed or certified by TMDB.",style=MaterialTheme.typography.bodySmall)
+                    TextButton(onClose) { Text(l("Close","Cerrar")) }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun Artwork(model:MetadataModel,name:String,modifier:Modifier) {
+    if(name.isNotBlank()) AsyncImage(File(model.art,name),null,modifier,contentScale=ContentScale.Crop)
+}
+
+@Composable
+fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,close:()->Unit) {
+    val state by online.status.collectAsState()
+    val l=p::label
+    var title by rememberSaveable { mutableStateOf(file.title.take(200)) }
+    var tv by rememberSaveable { mutableStateOf(file.episodes.isNotEmpty()) }
+    var season by rememberSaveable { mutableStateOf(file.season?.toString().orEmpty()) }
+    var numbers by rememberSaveable { mutableStateOf(file.episodes) }
+    var edit by rememberSaveable { mutableStateOf(card==null) }
+    var settings by remember { mutableStateOf(false) }
+    val q=Lookup(title.trim(),tv,if(tv) season.toIntOrNull() else null,
+        if(tv) numbers.split(',').mapNotNull { it.trim().toIntOrNull() } else emptyList(),file.year)
+    val valid=title.isNotBlank() && '/' !in title && '\\' !in title &&
+        (!tv || (q.season!=null && q.season in 0..999 && q.episodes.isNotEmpty() &&
+            q.episodes.size==numbers.split(',').size && q.episodes.all { it in 1..9999 }))
+    if(settings) Credentials(p,online) { settings=false }
+    AlertDialog(onDismissRequest=close,confirmButton={TextButton(close) { Text(l("Close","Cerrar")) }},
+        text={
+            LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)) {
+                item { Text(card?.title ?: file.title,style=MaterialTheme.typography.titleLarge) }
+                if(card!=null && !edit) {
+                    val data=card.data
+                    item {
+                        Artwork(online,data.optString("background"),Modifier.fillMaxWidth().aspectRatio(16/9f))
+                        Text(listOf(data.optString("year"),data.optString("genres")).filter { it.isNotEmpty() }.joinToString(" · "),
+                            color=MaterialTheme.colorScheme.secondary)
+                        Text(data.optString("summary"))
+                    }
+                    val eps=data.getJSONArray("episodes")
+                    items(eps.length()) { index ->
+                        val ep=eps.getJSONObject(index)
+                        Column {
+                            if(!p.spoilers) Artwork(online,ep.optString("still"),Modifier.fillMaxWidth().aspectRatio(16/9f))
+                            Text("S"+data.optInt("season")+" E"+ep.optInt("number")+" · "+ep.optString("title"))
+                            if(!p.spoilers) Text(ep.optString("summary"),style=MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                    item {
+                        Text("TMDB · "+data.optInt("id")+" · "+card.item.language,style=MaterialTheme.typography.labelSmall)
+                        TextButton({edit=true}) { Text(l("Change match","Corregir ficha")) }
+                        TextButton({online.unlink(file);close()},enabled=!state.busy) { Text(l("Remove match","Desvincular ficha")) }
+                    }
+                } else {
+                    item { Text(file.path,style=MaterialTheme.typography.bodySmall) }
+                    if(!state.linked) item {
+                        Button({settings=true}) { Text(l("Connect TMDB","Conectar TMDB")) }
+                    } else {
+                        item {
+                            OutlinedTextField(title,{title=it.take(200)},singleLine=true,label={Text(l("Title","Título"))})
+                            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                                FilterChip(!tv,{tv=false},{Text(l("Movie","Película"))})
+                                FilterChip(tv,{tv=true},{Text(l("Series","Serie"))})
+                            }
+                            if(tv) {
+                                OutlinedTextField(season,{season=it.take(3)},singleLine=true,label={Text(l("Season","Temporada"))})
+                                OutlinedTextField(numbers,{numbers=it.take(50)},singleLine=true,label={Text(l("Episodes (1,2)","Episodios (1,2)"))})
+                            }
+                            Button({online.search(q,p.language)},enabled=valid && !state.busy) { Text(l("Search TMDB","Buscar en TMDB")) }
+                            ProviderStatus(p,online)
+                        }
+                        if(state.searched==q) items(state.matches) { hit ->
+                            Column {
+                                Text(listOfNotNull(hit.title,hit.year).joinToString(" · "),style=MaterialTheme.typography.titleMedium)
+                                Text(hit.overview,maxLines=3,style=MaterialTheme.typography.bodySmall)
+                                TextButton({online.confirm(file,q,hit,p.language);edit=false},enabled=!state.busy) {
+                                    Text(l("Use this match","Usar esta ficha")+" · "+hit.id)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        })
+}

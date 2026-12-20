@@ -20,8 +20,16 @@ data class LocalVideo(
     val present:Boolean=true
 )
 
+@Entity(tableName="metadata",primaryKeys=["root","docId"])
+data class Metadata(val root:String,val docId:String,val sourcePath:String,val language:String,val manual:Boolean,val payload:String)
+
 @Dao
 abstract class LibraryDao {
+    @Query("SELECT * FROM metadata") abstract fun metadata():Flow<List<Metadata>>
+    @Query("SELECT * FROM metadata") abstract suspend fun existing():List<Metadata>
+    @Upsert abstract suspend fun put(item:Metadata)
+    @Query("DELETE FROM metadata WHERE root=:uri") abstract suspend fun clearMetadata(uri:String)
+    @Query("DELETE FROM metadata WHERE root=:uri AND docId=:id") abstract suspend fun unlink(uri:String,id:String)
     @Query("SELECT * FROM roots ORDER BY name") abstract fun folders():Flow<List<Root>>
     @Query("SELECT * FROM roots") abstract suspend fun all():List<Root>
     @Query("SELECT * FROM videos ORDER BY title COLLATE NOCASE,season,path") abstract fun videos():Flow<List<LocalVideo>>
@@ -31,6 +39,7 @@ abstract class LibraryDao {
     @Query("DELETE FROM videos WHERE root=:uri") abstract suspend fun clearIndex(uri:String)
     @Query("DELETE FROM roots WHERE uri=:uri") abstract suspend fun clearRoot(uri:String)
     @Transaction open suspend fun forget(uri:String) {
+        clearMetadata(uri)
         clearIndex(uri)
         clearRoot(uri)
     }
@@ -40,13 +49,18 @@ abstract class LibraryDao {
     }
 }
 
-@Database(entities=[Root::class, LocalVideo::class],version=1,exportSchema=false)
+@Database(entities=[Root::class, LocalVideo::class, Metadata::class],version=2,exportSchema=false)
 abstract class IndexDb : RoomDatabase() {
     abstract fun library():LibraryDao
     companion object {
         @Volatile private var instance:IndexDb?=null
         fun open(context:Context) = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(context.applicationContext,IndexDb::class.java,"move-i.db")
+                .addMigrations(object:androidx.room.migration.Migration(1,2) {
+                    override fun migrate(db:androidx.sqlite.db.SupportSQLiteDatabase) {
+                        db.execSQL("CREATE TABLE IF NOT EXISTS metadata (root TEXT NOT NULL, docId TEXT NOT NULL, sourcePath TEXT NOT NULL, language TEXT NOT NULL, manual INTEGER NOT NULL, payload TEXT NOT NULL, PRIMARY KEY(root,docId))")
+                    }
+                })
                 .build().also { instance=it }
         }
     }

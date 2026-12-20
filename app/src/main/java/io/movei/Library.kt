@@ -67,8 +67,8 @@ fun Library(model: LibraryModel) {
             Crossfade(selected, animationSpec=tween(duration),label="library") { id ->
                 when(id) {
                     -3 -> FileLibrary(model,prefs)
-                    -2 -> Settings(prefs,model::change)
-                    -1 -> Browse(page,prefs,query,{ query = it },{ selected = it },model::change)
+                    -2 -> Settings(prefs,model::change,model.online)
+                    -1 -> Browse(model,page,prefs,query,{ query = it },{ selected = it },model::change)
                     else -> Details(Demo.titles.first { it.id == id },prefs,model::change)
                 }
             }
@@ -77,13 +77,14 @@ fun Library(model: LibraryModel) {
 }
 
 @Composable
-private fun Browse(page: Page, p: Preferences, query: String, edit: (String)->Unit, open: (Int)->Unit, change: (Preferences)->Unit) {
+private fun Browse(model:LibraryModel,page: Page, p: Preferences, query: String, edit: (String)->Unit, open: (Int)->Unit, change: (Preferences)->Unit) {
     val titles = Demo.titles
     val movies = titles.filterNot { it.series }
     val shows = titles.filter { it.series }
     val saved = titles.filter { it.id.toString() in p.saved }
     if (page == Page.Home) {
         LazyColumn(contentPadding=PaddingValues(bottom=edge),verticalArrangement=Arrangement.spacedBy(edge)) {
+            item { LocalShelf(model,p) }
             if (p.banner) item { Hero(titles.first(),p,change,open) }
             listOf(Page.Saved to saved,Page.Movies to movies,Page.Shows to shows).forEach { (section,set) ->
                 if (set.isNotEmpty()) item {
@@ -216,7 +217,9 @@ private fun ToggleRow(label: String,checked: Boolean,modify: ()->Unit) {
 }
 
 @Composable
-private fun Settings(p: Preferences,change: (Preferences)->Unit) {
+private fun Settings(p: Preferences,change: (Preferences)->Unit,online:MetadataModel) {
+    var credentials by remember { mutableStateOf(false) }
+    if(credentials) Credentials(p,online) { credentials=false }
     Column(Modifier.verticalScroll(rememberScrollState()).padding(vertical=gap)) {
         Text(p.label("Settings","Ajustes"),Modifier.padding(horizontal=edge),style=type.headlineMedium,fontWeight=FontWeight.Bold)
         Text(Cinema.current.name,Modifier.padding(edge),color=palette.secondary,style=type.titleMedium)
@@ -224,11 +227,41 @@ private fun Settings(p: Preferences,change: (Preferences)->Unit) {
             FilterChip(!p.spanish,{change(p.copy(spanish=false))},{Text("English")})
             FilterChip(p.spanish,{change(p.copy(spanish=true))},{Text("Español")})
         }
+        TextButton({credentials=true},Modifier.padding(horizontal=gap)) { Text(p.label("Integrations · TMDB","Integraciones · TMDB")) }
         ToggleRow(p.label("Featured banner","Portada destacada"),p.banner) {change(p.copy(banner=!p.banner))}
         ToggleRow(p.label("Large posters","Pósteres grandes"),p.large) {change(p.copy(large=!p.large))}
         ToggleRow(p.label("Hide spoilers for unseen episodes","Ocultar detalles de episodios pendientes"),p.spoilers) {change(p.copy(spoilers=!p.spoilers))}
-        Text(p.label("Move-i 1.0.0-alpha02 • Offline demo\nFictional titles and original illustrations. Your list and watched status stay on this device.",
-            "Move-i 1.0.0-alpha02 • Demo sin conexión\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
+        Text(p.label("Move-i 1.0.0-alpha03 • Local library\nFictional titles and original illustrations. Your list and watched status stay on this device.",
+            "Move-i 1.0.0-alpha03 • Biblioteca local\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
             Modifier.padding(edge),color=palette.onSurfaceVariant,style=type.bodyMedium)
+    }
+}
+
+@Composable
+private fun LocalShelf(model:LibraryModel,p:Preferences) {
+    val files by model.videos.collectAsState(emptyList())
+    val cards by model.online.cards.collectAsState()
+    val mapped=remember(files,cards) {
+        files.mapNotNull { file -> cards[file.key]?.takeIf { it.item.sourcePath==file.path }?.let { file to it } }
+    }
+    if(mapped.isEmpty()) return
+    var choice by remember { mutableStateOf<LocalVideo?>(null) }
+    choice?.let { f -> MatchDialog(f,cards[f.key],p,model.online) { choice=null } }
+    Column {
+        Text(p.label("Your library","Tu biblioteca"),Modifier.padding(horizontal=edge),style=type.titleLarge)
+        LazyRow(contentPadding=PaddingValues(horizontal=edge,vertical=gap),horizontalArrangement=Arrangement.spacedBy(gap)) {
+            items(mapped) { (file,card) ->
+                Column(Modifier.width(p.size()).select { choice=file }) {
+                    val poster=card.data.optString("poster")
+                    Box(Modifier.fillMaxWidth().aspectRatio(Cinema.current.ratio).background(palette.surfaceVariant),
+                        contentAlignment=Alignment.Center) {
+                        if(poster.isBlank()) Text(card.title) else Artwork(model.online,poster,Modifier.fillMaxSize())
+                    }
+                    Text(card.title,maxLines=1,overflow=TextOverflow.Ellipsis,style=type.titleSmall)
+                    if(card.series) Text("S"+card.data.optInt("season")+" · E"+file.episodes,color=palette.secondary)
+                }
+            }
+        }
+        Text(p.label("Demo collection","Colección de muestra"),Modifier.padding(horizontal=edge),style=type.labelMedium,color=palette.onSurfaceVariant)
     }
 }

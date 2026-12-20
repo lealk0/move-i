@@ -23,6 +23,7 @@ data class Preferences(
 
 class LibraryModel(app: Application) : AndroidViewModel(app) {
     private val storage=Storage(app)
+    val online=MetadataModel(app,storage.dao,viewModelScope)
     val folders=storage.dao.folders()
     val videos=storage.dao.videos()
     private val scan=MutableStateFlow(ScanState())
@@ -30,7 +31,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
     private var task:Job?=null
 
     fun refresh(add:Uri?=null,remove:Root?=null) {
-        if(task?.isActive==true) return
+        if(task?.isActive==true || online.status.value.busy) return
         scan.value=ScanState(busy=true)
         task=viewModelScope.launch(Dispatchers.IO) {
             val resolver=getApplication<Application>().contentResolver
