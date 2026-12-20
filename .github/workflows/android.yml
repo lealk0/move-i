@@ -19,3 +19,45 @@ jobs:
           name: Move-i-debug
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+  smoke:
+    needs: debug
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[emulator]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v7
+        with:
+          name: Move-i-debug
+          path: apk
+      - name: Start API 33 emulator and check both orientations
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          sudo chown "$USER" /dev/kvm
+          sdkmanager "emulator" "system-images;android-33;google_apis;x86_64"
+          echo no | avdmanager create avd -n move -k "system-images;android-33;google_apis;x86_64" -d pixel_5
+          emulator -avd move -no-window -no-snapshot -no-audio -gpu swiftshader_indirect > emulator.log 2>&1 &
+          timeout 240 adb wait-for-device
+          timeout 240 bash -c 'until adb shell getprop sys.boot_completed | grep -q 1; do sleep 3; done'
+          adb shell input keyevent 82
+          adb install apk/app-debug.apk
+          adb shell settings put system accelerometer_rotation 0
+          adb shell am start -W -n io.movei/.MainActivity
+          for orientation in 0 1; do
+            adb shell settings put system user_rotation "$orientation"
+            sleep 5
+            adb shell uiautomator dump /sdcard/state.xml
+            adb exec-out cat /sdcard/state.xml > "$orientation.xml"
+            adb exec-out screencap -p > "$orientation.png"
+            grep -q 'DEMO' "$orientation.xml"
+            grep -qi 'umbra' "$orientation.xml"
+          done
+          adb emu kill
+      - uses: actions/upload-artifact@v6
+        if: always()
+        with:
+          name: Emulator
+          path: |
+            *.png
+            *.xml
+            emulator.log

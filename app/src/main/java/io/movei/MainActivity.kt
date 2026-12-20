@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -27,7 +28,7 @@ class MainActivity : ComponentActivity() {
 enum class Page(val en: String, val es: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
     Home("Home","Inicio",Icons.Default.Home),
     Movies("Movies","Películas",Icons.Default.PlayArrow),
-    Shows("Series","Series",Icons.Default.List),
+    Shows("Series","Series",Icons.AutoMirrored.Filled.List),
     Saved("My list","Mi lista",Icons.Default.Favorite),
     Search("Search","Buscar",Icons.Default.Search)
 }
