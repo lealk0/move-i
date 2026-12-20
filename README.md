@@ -23,3 +23,9 @@ adb install -r app/build/outputs/apk/debug/app-debug.apk
 On GitHub open Actions → Move-i Android → a successful run → Move-i-debug. Extract the ZIP before installing. These are test builds with temporary signing keys. Different keys can prevent in-place updates. Release signing remains separate.
 
 No videos, personal data, service keys or production signing material belong in this repository. Project licensing is pending the owner's decision.
+
+## Preview
+
+This alpha opens a bilingual fictional collection marked DEMO. Search by genre, title, episode or year. Open a detail page to edit My list. Episode cards toggle watched state. Settings change language, hero visibility, poster size and spoiler protection. There are no video files or active metadata services in the sample.
+
+[Architecture and checks](docs/architecture.md) · [Themes](docs/themes.md) · [Providers](docs/providers.md) · [Notices](NOTICE.md)
