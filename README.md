@@ -29,3 +29,9 @@ No videos, personal data, service keys or production signing material belong in 
 This alpha opens a bilingual fictional collection marked DEMO. Search by genre, title, episode or year. Open a detail page to edit My list. Episode cards toggle watched state. Settings change language, hero visibility, poster size and spoiler protection. There are no video files or active metadata services in the sample.
 
 [Architecture and checks](docs/architecture.md) · [Themes](docs/themes.md) · [Providers](docs/providers.md) · [Notices](NOTICE.md)
+
+## Alpha 02 · Files / Archivos
+
+Tap Files → Add folder, select an Android-accessible subfolder and confirm read access. The separate local index searches titles and paths. Scans walk nested folders on app launch or manual refresh. Unchanged document IDs, sizes, paths and timestamps reuse parsed fields. Failed scans keep previous records. Cancel stops between provider calls. Forget clears only that folder's index and read grant. The app does not edit videos or use the network.
+
+Use non-overlapping roots. Selecting both a folder and its child can display duplicates. A supported extension is a candidate, not proof the file is playable. The local index has no online matching, thumbnails or playback yet. See [benchmark and limits](docs/recognition.md).

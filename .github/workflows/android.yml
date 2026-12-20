@@ -64,6 +64,7 @@ jobs:
             grep -q 'DEMO' "$orientation.xml"
             grep -qi 'umbra' "$orientation.xml"
           done
+          python3 tools/check_files.py
           adb emu kill
       - uses: actions/upload-artifact@v6
         if: always()

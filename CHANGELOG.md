@@ -4,3 +4,7 @@
 - Phase 2 adds bilingual demo browsing, search, title details, season selection, eight distinct episode illustrations, favorites, watched flags and appearance settings.
 - This preview has no folder indexing, provider calls, video playback or theme importing. See docs/architecture.md for outstanding device checks.
 - Phase 3 starts with a JVM filename parser for candidate titles, years, editions, seasons, linked episodes, specials and absolute numbering. It is not yet linked to device storage.
+
+# 1.0.0-alpha02
+
+Open Files / Archivos from the header. Choose a directory through Android's document picker. The new local index uses Room and reads names in nested folders on an IO dispatcher, separate from demo favorites. Reopen the app or tap Rescan to check storage again. Forget releases access and removes index rows only. This build does not play files or fetch metadata.

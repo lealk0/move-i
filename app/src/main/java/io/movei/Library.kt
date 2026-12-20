@@ -55,7 +55,10 @@ fun Library(model: LibraryModel) {
                 Text("move",fontSize=26.sp,fontWeight=FontWeight.Black,letterSpacing=(-1).sp)
                 Text("-i",color=palette.secondary,fontSize=26.sp,fontWeight=FontWeight.Black)
                 Spacer(Modifier.weight(1f))
-                Text("DEMO",style=type.labelSmall,color=palette.secondary,letterSpacing=2.sp)
+                if (selected != -3) {
+                    Text("DEMO",style=type.labelSmall,color=palette.secondary,letterSpacing=2.sp)
+                    TextButton({ selected = -3 }) { Text(prefs.label("Files","Archivos"),color=palette.secondary) }
+                }
                 if (selected != -2) IconButton({ selected = -2 }) {
                     Icon(Icons.Default.Settings,prefs.label("Settings","Ajustes"))
                 }
@@ -63,6 +66,7 @@ fun Library(model: LibraryModel) {
             val duration = Cinema.current.transitionMs
             Crossfade(selected, animationSpec=tween(duration),label="library") { id ->
                 when(id) {
+                    -3 -> FileLibrary(model,prefs)
                     -2 -> Settings(prefs,model::change)
                     -1 -> Browse(page,prefs,query,{ query = it },{ selected = it },model::change)
                     else -> Details(Demo.titles.first { it.id == id },prefs,model::change)
@@ -223,8 +227,8 @@ private fun Settings(p: Preferences,change: (Preferences)->Unit) {
         ToggleRow(p.label("Featured banner","Portada destacada"),p.banner) {change(p.copy(banner=!p.banner))}
         ToggleRow(p.label("Large posters","Pósteres grandes"),p.large) {change(p.copy(large=!p.large))}
         ToggleRow(p.label("Hide spoilers for unseen episodes","Ocultar detalles de episodios pendientes"),p.spoilers) {change(p.copy(spoilers=!p.spoilers))}
-        Text(p.label("Move-i 1.0.0-alpha01 • Offline demo\nFictional titles and original illustrations. Your list and watched status stay on this device.",
-            "Move-i 1.0.0-alpha01 • Demo sin conexión\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
+        Text(p.label("Move-i 1.0.0-alpha02 • Offline demo\nFictional titles and original illustrations. Your list and watched status stay on this device.",
+            "Move-i 1.0.0-alpha02 • Demo sin conexión\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
             Modifier.padding(edge),color=palette.onSurfaceVariant,style=type.bodyMedium)
     }
 }
