@@ -24,4 +24,18 @@ class IdentificationTest {
         assertEquals("1917",Identification.parse("1917 (2019).mkv").title)
         assertEquals("2001 A Space Odyssey",Identification.parse("2001.A.Space.Odyssey.1968.mkv").title)
     }
+    @Test fun avoidFalseMatches() {
+        assertEquals("1917",Identification.parse("1917.mkv").title)
+        assertEquals("Latino",Identification.parse("Latino.mp4").title)
+        assertEquals("Barrio Latino",Identification.parse("Barrio Latino.mkv").title)
+        assertEquals(Hint("Destino",2024),Identification.parse("Destino - 2024.mkv"))
+        assertEquals(Hint("Alien 3"),Identification.parse("Alien 3.mp4"))
+        assertNull(Identification.parse("Title S01E03-E99.mkv").season)
+    }
+    @Test fun additionalNames() {
+        assertEquals(Hint("El Niño",2001),Identification.parse("El_Niño.[2001].WEB-DL.1080p.webm"))
+        assertEquals(Hint("Série",season=0,episodes=listOf(5)),Identification.parse("Série\\Season 00\\E05.mkv"))
+        assertEquals(Hint("Dark",season=3,episodes=listOf(9)),Identification.parse("Dark/Temporada 3/Capitulo 9.mp4"))
+        assertEquals(Hint("Z",season=1,episodes=listOf(4,5)),Identification.parse("Z.s01e04e05 - End.mkv"))
+    }
 }
