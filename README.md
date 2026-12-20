@@ -1,0 +1,25 @@
+# Move-i
+
+Native Android library for personal video collections. Kotlin, Jetpack Compose and Material 3. Android 8+ (API 26). Phones, tablets and handhelds.
+
+## Plan for 1.0
+
+1. Establish Move-i Classic, adaptive navigation and reproducible debug builds.
+2. Build the offline browsing experience with clearly labelled fictional titles.
+3. Add read-only folder access, incremental indexing and persistent storage.
+4. Match titles and episode stills with explicit provider opt-in.
+5. Play local files with Media3, save progress and evaluate LibVLC fallback.
+6. Extend collections and metadata, then profile and test on hardware before release.
+
+## Development
+
+Install JDK 17, Android SDK 36 and build tools 35.0.0. Open this directory in Android Studio or set ANDROID_HOME and run:
+
+```sh
+./gradlew testDebugUnitTest lintDebug assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+On GitHub open Actions → Move-i Android → a successful run → Move-i-debug. Extract the ZIP before installing. These are test builds with temporary signing keys. Different keys can prevent in-place updates. Release signing remains separate.
+
+No videos, personal data, service keys or production signing material belong in this repository. Project licensing is pending the owner's decision.
