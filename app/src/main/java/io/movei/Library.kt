@@ -74,21 +74,33 @@ fun Library(model: LibraryModel) {
         val movie=movies.firstOrNull { it.id==movieId }
         if(movie!=null) MovieSheet(movie,model,prefs) { movieId=null }
         var chosen by rememberSaveable(page) { mutableStateOf<String?>(null) }
+        var trail by rememberSaveable(page) { mutableStateOf(listOf<String>()) }
         val current=shows.firstOrNull { it.id==chosen }
+        val inShow=current!=null && selected == -1
+        val leaveShow:()->Unit={
+            chosen=trail.lastOrNull()
+            trail=trail.dropLast(1)
+        }
         val preview=selected == -1 && current==null && shows.isNotEmpty() && (page==Page.Home || page==Page.Shows)
         val top=WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
         val header=top+48.dp
         Box(Modifier.fillMaxSize()) {
             val duration = Cinema.current.transitionMs
-            Crossfade(selected,modifier=Modifier.padding(top=if(preview) 0.dp else header),
+            Crossfade(selected,modifier=Modifier.padding(top=if(preview) 0.dp else if(inShow) top else header),
                 animationSpec=tween(duration),label="library") { id ->
                 when(id) {
                     -3 -> FileLibrary(model,prefs)
                     -2 -> Settings(prefs,model::change,model.online)
                     -1 -> when {
                         current!=null -> {
-                            BackHandler(selected == -1) { chosen=null }
-                            ShowDetails(model,prefs,current) { chosen=null }
+                            BackHandler(selected == -1,onBack=leaveShow)
+                            screens.SaveableStateProvider("show:"+current.id) {
+                                ShowDetails(model,prefs,current,shows,movies,leaveShow,{selected=-3},{ next ->
+                                    if(next in trail) trail=trail.takeWhile { it!=next }
+                                    else trail=trail+current.id
+                                    chosen=next
+                                },{movieId=it})
+                            }
                         }
                         preview -> screens.SaveableStateProvider(page.name) {
                             SeriesBrowser(model,prefs,shows,if(page==Page.Home) movies else emptyList(),header,
@@ -104,7 +116,7 @@ fun Library(model: LibraryModel) {
             }
             if(preview) Box(Modifier.fillMaxWidth().height(header+32.dp).background(Brush.verticalGradient(
                 0f to Color.Black.copy(.65f), .58f to Color.Black.copy(.36f), 1f to Color.Transparent)))
-            Row(Modifier.fillMaxWidth().padding(top=top).height(48.dp).padding(horizontal=gap),
+            if(!inShow) Row(Modifier.fillMaxWidth().padding(top=top).height(48.dp).padding(horizontal=gap),
                 verticalAlignment=Alignment.CenterVertically) {
                 if (selected != -1) IconButton(onClick = back) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack,prefs.label("Back","Volver"))
@@ -281,15 +293,15 @@ private fun Settings(p: Preferences,change: (Preferences)->Unit,online:MetadataM
         ToggleRow(p.label("Featured banner","Portada destacada"),p.banner) {change(p.copy(banner=!p.banner))}
         ToggleRow(p.label("Large posters","Pósteres grandes"),p.large) {change(p.copy(large=!p.large))}
         ToggleRow(p.label("Hide spoilers for unseen episodes","Ocultar detalles de episodios pendientes"),p.spoilers) {change(p.copy(spoilers=!p.spoilers))}
-        Text(p.label("Move-i 1.0.0-alpha05 • Local library\nFictional titles and original illustrations. Your list and watched status stay on this device.",
-            "Move-i 1.0.0-alpha05 • Biblioteca local\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
+        Text(p.label("Move-i 1.0.0-alpha10 • Local library\nFictional titles and original illustrations. Your list and watched status stay on this device.",
+            "Move-i 1.0.0-alpha10 • Biblioteca local\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
             Modifier.padding(edge),color=palette.onSurfaceVariant,style=type.bodyMedium)
     }
 }
 
-private data class Chapter(val file:LocalVideo,val season:Int?,val number:Int,val part:Int,
+internal data class Chapter(val file:LocalVideo,val season:Int?,val number:Int,val part:Int,
                            val title:String,val summary:String,val minutes:Int,val card:Card?)
-private data class LocalShow(val id:String,val name:String,val episodes:List<Chapter>,val cover:Card?)
+internal data class LocalShow(val id:String,val name:String,val episodes:List<Chapter>,val cover:Card?)
 
 private fun groupShows(files:List<LocalVideo>,cards:Map<Pair<String,String>,Card>):List<LocalShow> {
     val groups=linkedMapOf<SeriesKey,MutableList<Chapter>>()
@@ -324,76 +336,7 @@ private fun groupShows(files:List<LocalVideo>,cards:Map<Pair<String,String>,Card
 }
 
 @Composable
-private fun ShowDetails(model:LibraryModel,p:Preferences,show:LocalShow,back:()->Unit) {
-    val seasons=remember(show) { show.episodes.map { it.season ?: -1 }.distinct() }
-    var selected by rememberSaveable(show.id) { mutableIntStateOf(seasons.first()) }
-    val season=selected.takeIf { it in seasons } ?: seasons.first()
-    val rows=remember(show,season) { show.episodes.filter { (it.season ?: -1)==season } }
-    var editing by remember { mutableStateOf<Chapter?>(null) }
-    val state by model.online.status.collectAsState()
-    val scan by model.status.collectAsState()
-    val folders by model.folders.collectAsState(emptyList())
-    val l=p::label
-    val first=rows.first()
-    editing?.let { target ->
-        val episode=show.episodes.firstOrNull { it.file.key==target.file.key } ?: target
-        MatchDialog(episode.file,episode.card,p,model.online) {editing=null}
-    }
-    Column {
-        Row(Modifier.fillMaxWidth().padding(horizontal=gap),verticalAlignment=Alignment.CenterVertically) {
-            IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack,l("Back","Volver")) }
-            Text(show.name,Modifier.weight(1f),style=type.titleLarge,fontWeight=FontWeight.Bold,maxLines=2)
-            ListButton(model,p,show.id)
-            TextButton({ editing=first },enabled=!state.busy && !scan.busy) {Text(l("Details","Ficha"))}
-        }
-        LazyRow(contentPadding=PaddingValues(horizontal=edge),horizontalArrangement=Arrangement.spacedBy(gap)) {
-            items(seasons) { n ->
-                FilterChip(n==season,{selected=n},{Text(when(n) {
-                    -1 -> l("Absolute","Absoluta")
-                    0 -> l("Specials","Especiales")
-                    else -> l("Season $n","Temporada $n")
-                })})
-            }
-        }
-        if(state.busy) ProviderStatus(p,model.online)
-        key(season) {
-            LazyColumn(Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=edge,vertical=gap),
-                verticalArrangement=Arrangement.spacedBy(gap)) {
-                item {
-                    ShowArt(model,p,show,Modifier.fillMaxWidth().heightIn(max=220.dp).aspectRatio(2.35f).clip(MaterialTheme.shapes.medium))
-                    Spacer(Modifier.height(gap))
-                    Text(show.cover?.data?.optString("summary").orEmpty().ifBlank {
-                        l("Open Details to add the series overview.","Abre Ficha para añadir la sinopsis de la serie.")
-                    },style=type.bodyMedium,color=palette.onSurfaceVariant)
-                }
-                items(rows) { ep ->
-                    val available=ep.file.present && folders.any { it.uri==ep.file.root && it.available }
-                    Row(Modifier.fillMaxWidth().select { editing=ep }.padding(vertical=6.dp),
-                        horizontalArrangement=Arrangement.spacedBy(gap),verticalAlignment=Alignment.CenterVertically) {
-                        val frame=Modifier.widthIn(max=240.dp).fillMaxWidth(.41f).aspectRatio(16/9f).clip(MaterialTheme.shapes.small)
-                        if(p.spoilers) Box(frame.background(palette.surfaceVariant),contentAlignment=Alignment.Center) {
-                            Icon(Icons.Default.Lock,l("Hidden","Oculto"))
-                        } else EpisodeFrame(model.online,ep.file,ep.part,frame)
-                        Column(Modifier.weight(1f)) {
-                            Text(l("Episode ","Episodio ")+ep.number,style=type.labelLarge,color=palette.secondary)
-                            if(ep.title.isNotBlank()) Text(ep.title,style=type.titleMedium,fontWeight=FontWeight.Bold)
-                            if(ep.minutes>0) Text("${ep.minutes} min",style=type.labelSmall)
-                            if(!p.spoilers) Text(ep.summary.ifBlank {
-                                l("Tap to add an overview","Toca para añadir una sinopsis")
-                            },style=type.bodySmall,color=palette.onSurfaceVariant)
-                            if(ep.title.isBlank()) Text(ep.file.path.substringAfterLast('/'),style=type.bodySmall,color=palette.onSurfaceVariant)
-                            if(!available) Text(l("Unavailable","No disponible"),color=palette.error,style=type.labelSmall)
-                        }
-                    }
-                    HorizontalDivider(color=palette.surfaceVariant)
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ShowArt(model:LibraryModel,p:Preferences,show:LocalShow,modifier:Modifier,poster:Boolean=false) {
+internal fun ShowArt(model:LibraryModel,p:Preferences,show:LocalShow,modifier:Modifier,poster:Boolean=false) {
     val data=show.cover?.data
     val art=data?.optString(if(poster) "poster" else "background").orEmpty()
     val alternate=data?.optString(if(poster) "background" else "poster").orEmpty()
@@ -433,7 +376,9 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide=maxWidth>maxHeight
-        val heroHeight=if(wide) (maxHeight-if(shows.size>1) 70.dp else 0.dp).coerceAtLeast(header+226.dp)
+        val cardWidth=if(wide) (maxHeight*.37f).coerceIn(116.dp,192.dp)
+            else (maxWidth*if(p.large) .72f else .57f).coerceIn(168.dp,296.dp)
+        val heroHeight=if(wide) (maxHeight-if(shows.size>1) cardWidth*9/16+20.dp else 0.dp).coerceAtLeast(header+226.dp)
             else ((maxHeight-header)*.66f).coerceIn(335.dp,550.dp)+header
         val available=heroHeight-header
         // Ease into the exact shelf color before the artwork ends. Keep the
@@ -456,7 +401,7 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
         val logoHeight=if(wide) (available*.39f).coerceIn(80.dp,184.dp)
             else (available*.32f).coerceIn(104.dp,156.dp)
         val scroll=rememberLazyListState()
-        val cardWidth=if(wide) 134.dp else if(p.large) 136.dp else ((maxWidth-edge*2-24.dp)/3.12f).coerceIn(98.dp,138.dp)
+
         LazyColumn(Modifier.fillMaxSize(),state=scroll) {
             item {
                 HorizontalPager(pager,Modifier.fillMaxWidth().height(heroHeight),key={shows[it].id}) { page ->
@@ -518,29 +463,26 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                     Text(l("Your library","Tu biblioteca"),Modifier.weight(1f),style=type.titleLarge,fontWeight=FontWeight.Bold)
                     Text(shows.size.toString(),style=type.labelLarge,color=palette.secondary)
                 }
-                LazyRow(state=rail,contentPadding=PaddingValues(horizontal=edge,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                LazyRow(state=rail,contentPadding=PaddingValues(horizontal=edge,vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(shows,key={_,s->s.id}) { i,show ->
-                        val interaction=remember { MutableInteractionSource() }
-                        val hover by interaction.collectIsHoveredAsState()
-                        fun preview() { if(i!=pager.currentPage) scope.launch { pager.animateScrollToPage(i) } }
-                        LaunchedEffect(hover) { if(hover) preview() }
                         val selected=show.id==current.id
-                        val shape=RoundedCornerShape(10.dp)
-                        Box(Modifier.size(cardWidth,if(wide) 58.dp else cardWidth*1.5f)
-                            .clip(shape).border(2.dp,if(selected) palette.secondary else Color.Transparent,shape)
-                            .onFocusChanged { if(it.isFocused) preview() }.hoverable(interaction)
-                            .clickable { if(selected) open(show.id) else { preview(); scope.launch { scroll.animateScrollToItem(0) } } }) {
-                            ShowArt(model,p,show,Modifier.fillMaxSize(),poster=!wide)
-                            PosterLabel(show.name,show.id in p.saved)
+                        fun preview() {
+                            if(i!=pager.currentPage) scope.launch { pager.animateScrollToPage(i) }
                         }
+                        WideTile(show.name,show.id in p.saved,cardWidth,selected,::preview,{
+                            if(selected) open(show.id)
+                            else { preview(); scope.launch { scroll.animateScrollToItem(0) } }
+                        }) { ShowArt(model,p,show,Modifier.fillMaxSize()) }
                     }
                 }
             }
             if(movies.isNotEmpty()) item {
                 Text(l("Movies","Películas"),Modifier.padding(horizontal=edge,vertical=8.dp),style=type.titleMedium,fontWeight=FontWeight.Bold)
-                LazyRow(contentPadding=PaddingValues(horizontal=edge,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(gap)) {
+                LazyRow(contentPadding=PaddingValues(horizontal=edge,vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(gap)) {
                     items(movies,key={it.id}) { movie ->
-                        MoviePoster(model,p,movie,Modifier.width(if(p.large) 138.dp else 106.dp)) { film(movie.id) }
+                        WideTile(movie.name,movie.id in p.saved,cardWidth,open={ film(movie.id) }) {
+                            MovieArt(model,p,movie)
+                        }
                     }
                 }
             }

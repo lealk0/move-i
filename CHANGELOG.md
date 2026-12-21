@@ -43,3 +43,9 @@ Filename-first search, calendar seasons, per-folder auto-scrape, manual confirma
 # 1.0.0-alpha09
 
 - Blend the bottom of the series preview into the shelf with a gradual fade that reaches the theme background before the image ends. Keep the foreground controls and episode thumbnails sharp.
+
+# 1.0.0-alpha10
+
+- Open straight into a compact episode list. Switch seasons with a menu. Read the full series description separately in Details. Episode summaries use full width on phones and sit alongside the frame when space permits.
+- Browse related local series and films by shared genres. Open a chapter sheet for the full plot, manual watched status and metadata editing. Spoiler protection respects watched episodes in this list.
+- Use 16:9 home shelves with animated focus and hover. The integrated player is still pending.
