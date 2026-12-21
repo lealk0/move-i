@@ -5,6 +5,7 @@ import android.graphics.Bitmap
 import android.graphics.Color as Pixel
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.provider.DocumentsContract
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -51,7 +52,14 @@ class EpisodeFrames(private val context:Context) {
                 for(fraction in listOf(.27,.46,.63,.16)) {
                     currentCoroutineContext().ensureActive()
                     val time=(duration*1000.0*(part.coerceIn(0,count-1)+fraction)/count).toLong()
-                    val frame=reader.getScaledFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,w,h) ?: continue
+                    val frame=if(Build.VERSION.SDK_INT>=27) {
+                        reader.getScaledFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST_SYNC,w,h) ?: continue
+                    } else {
+                        val source=reader.getFrameAtTime(time,MediaMetadataRetriever.OPTION_CLOSEST_SYNC) ?: continue
+                        val scaled=Bitmap.createScaledBitmap(source,w,h,true)
+                        if(scaled!==source) source.recycle()
+                        scaled
+                    }
                     try {
                         if(!usable(frame)) continue
                         dir.mkdirs()
