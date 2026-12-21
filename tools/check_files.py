@@ -11,7 +11,15 @@ def adb(*args):
     return subprocess.check_output(["adb",*args],text=True).strip()
 
 def screen():
-    adb("shell","uiautomator","dump","/sdcard/check.xml")
+    for attempt in range(3):
+        try:
+            adb("shell","uiautomator","dump","/sdcard/check.xml")
+            break
+        except subprocess.CalledProcessError as error:
+            print(error.output, flush=True)
+            if attempt==2: raise
+            subprocess.run(["adb","wait-for-device"],check=True,timeout=40)
+            time.sleep(3)
     return ET.fromstring(adb("exec-out","cat","/sdcard/check.xml"))
 
 def find(pattern, click=False, attempts=3):
@@ -115,6 +123,8 @@ with tempfile.TemporaryDirectory() as folder:
     adb("shell","run-as","io.movei","rm","-f",db+"-wal",db+"-shm")
     app_write(db,dest.read_bytes())
 adb("shell","am","start","-W","-n","io.movei/.MainActivity")
+time.sleep(5)
+capture("startup")
 assert find("Your library",attempts=6)
 tap("Series")
 assert find("(?s).*second moon.*")

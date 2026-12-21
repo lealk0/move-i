@@ -23,7 +23,7 @@ jobs:
     needs: debug
     if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[emulator]')
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v7
@@ -45,7 +45,7 @@ jobs:
             export ANDROID_AVD_HOME="$(dirname "$ini")"
           fi
           emulator -list-avds | grep -x move
-          emulator -avd move -no-window -no-snapshot -no-audio -gpu swiftshader_indirect > emulator.log 2>&1 &
+          emulator -avd move -memory 3072 -cores 2 -no-window -no-snapshot -no-audio -gpu swiftshader_indirect > emulator.log 2>&1 &
           emu_pid=$!
           sleep 5
           kill -0 "$emu_pid" || { cat emulator.log; exit 1; }
@@ -64,6 +64,7 @@ jobs:
             grep -q 'DEMO' "$orientation.xml"
             grep -qi 'umbra' "$orientation.xml"
           done
+          adb logcat -b crash -b system -s AndroidRuntime:E ActivityManager:W > android.log &
           python3 tools/check_files.py
           adb emu kill
       - uses: actions/upload-artifact@v6
@@ -74,3 +75,4 @@ jobs:
             *.png
             *.xml
             emulator.log
+            android.log

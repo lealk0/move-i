@@ -384,7 +384,9 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
             val selected=pager.settledPage.coerceIn(shows.indices)
             val layout=rail.layoutInfo
             val item=layout.visibleItemsInfo.firstOrNull { it.index==selected }
-            if(item==null || item.offset<0 || item.offset+item.size>layout.viewportEndOffset-layout.afterContentPadding) {
+            if(layout.visibleItemsInfo.isEmpty()) {
+                if(selected!=rail.firstVisibleItemIndex) rail.scrollToItem(selected)
+            } else if(item==null || item.offset<0 || item.offset+item.size>layout.viewportEndOffset-layout.afterContentPadding) {
                 rail.animateScrollToItem(selected)
             }
         }
