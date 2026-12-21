@@ -37,7 +37,7 @@ class ScrapingTest {
         },{_,_->""})
         assertEquals(5,api.automatic(Lookup("Solaris",false,null,emptyList(),null))!!.getInt("id"))
         assertNull(api.automatic(series.copy(season=null)))
-        assertEquals(listOf("search/movie","movie/5","search/tv"),calls)
+        assertEquals(listOf("search/movie","movie/5"),calls)
     }
     @Test fun protectedFieldsSurviveRefresh() {
         val old=JSONObject().put("id",1).put("summary","old")

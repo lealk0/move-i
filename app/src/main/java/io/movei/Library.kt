@@ -56,7 +56,8 @@ fun Library(model: LibraryModel) {
                 Text("-i",color=palette.secondary,fontSize=26.sp,fontWeight=FontWeight.Black)
                 Spacer(Modifier.weight(1f))
                 if (selected != -3) {
-                    Text("DEMO",style=type.labelSmall,color=palette.secondary,letterSpacing=2.sp)
+                    val libraryFiles by model.videos.collectAsState(emptyList())
+                    if(libraryFiles.isEmpty()) Text("DEMO",style=type.labelSmall,color=palette.secondary,letterSpacing=2.sp)
                     TextButton({ selected = -3 }) { Text(prefs.label("Files","Archivos"),color=palette.secondary) }
                 }
                 if (selected != -2) IconButton({ selected = -2 }) {
@@ -78,13 +79,33 @@ fun Library(model: LibraryModel) {
 
 @Composable
 private fun Browse(model:LibraryModel,page: Page, p: Preferences, query: String, edit: (String)->Unit, open: (Int)->Unit, change: (Preferences)->Unit) {
+    val files by model.videos.collectAsState(emptyList())
+    val cards by model.online.cards.collectAsState()
+    val showsOnDisk=remember(files,cards) { groupShows(files,cards) }
+    var chosen by rememberSaveable(page) { mutableStateOf<String?>(null) }
+    val current=showsOnDisk.firstOrNull { it.id==chosen }
+    if(current!=null) {
+        BackHandler { chosen=null }
+        ShowDetails(model,p,current) { chosen=null }
+        return
+    }
+    if(page==Page.Shows && showsOnDisk.isNotEmpty()) {
+        Column(Modifier.padding(horizontal=edge)) {
+            Text(p.label("Series","Series"),style=type.headlineMedium,fontWeight=FontWeight.Bold)
+            LazyVerticalGrid(GridCells.Adaptive(p.size()),horizontalArrangement=Arrangement.spacedBy(gap),
+                verticalArrangement=Arrangement.spacedBy(gap),contentPadding=PaddingValues(vertical=edge)) {
+                items(showsOnDisk) { show -> ShowPoster(model,p,show) {chosen=show.id} }
+            }
+        }
+        return
+    }
     val titles = Demo.titles
     val movies = titles.filterNot { it.series }
     val shows = titles.filter { it.series }
     val saved = titles.filter { it.id.toString() in p.saved }
     if (page == Page.Home) {
         LazyColumn(contentPadding=PaddingValues(bottom=edge),verticalArrangement=Arrangement.spacedBy(edge)) {
-            item { LocalShelf(model,p) }
+            item { LocalShelf(model,p,showsOnDisk) {chosen=it} }
             if (p.banner) item { Hero(titles.first(),p,change,open) }
             listOf(Page.Saved to saved,Page.Movies to movies,Page.Shows to shows).forEach { (section,set) ->
                 if (set.isNotEmpty()) item {
@@ -231,25 +252,26 @@ private fun Settings(p: Preferences,change: (Preferences)->Unit,online:MetadataM
         ToggleRow(p.label("Featured banner","Portada destacada"),p.banner) {change(p.copy(banner=!p.banner))}
         ToggleRow(p.label("Large posters","Pósteres grandes"),p.large) {change(p.copy(large=!p.large))}
         ToggleRow(p.label("Hide spoilers for unseen episodes","Ocultar detalles de episodios pendientes"),p.spoilers) {change(p.copy(spoilers=!p.spoilers))}
-        Text(p.label("Move-i 1.0.0-alpha04 • Local library\nFictional titles and original illustrations. Your list and watched status stay on this device.",
-            "Move-i 1.0.0-alpha04 • Biblioteca local\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
+        Text(p.label("Move-i 1.0.0-alpha05 • Local library\nFictional titles and original illustrations. Your list and watched status stay on this device.",
+            "Move-i 1.0.0-alpha05 • Biblioteca local\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
             Modifier.padding(edge),color=palette.onSurfaceVariant,style=type.bodyMedium)
     }
 }
 
 @Composable
-private fun LocalShelf(model:LibraryModel,p:Preferences) {
+private fun LocalShelf(model:LibraryModel,p:Preferences,shows:List<LocalShow>,open:(String)->Unit) {
     val files by model.videos.collectAsState(emptyList())
     val cards by model.online.cards.collectAsState()
     val mapped=remember(files,cards) {
-        files.mapNotNull { file -> cards[file.key]?.takeIf { it.item.sourcePath==file.path }?.let { file to it } }
+        files.mapNotNull { file -> cards[file.key]?.takeIf { it.item.sourcePath==file.path && !it.series }?.let { file to it } }
     }
-    if(mapped.isEmpty()) return
+    if(mapped.isEmpty() && shows.isEmpty()) return
     var choice by remember { mutableStateOf<LocalVideo?>(null) }
     choice?.let { f -> MatchDialog(f,cards[f.key],p,model.online) { choice=null } }
     Column {
         Text(p.label("Your library","Tu biblioteca"),Modifier.padding(horizontal=edge),style=type.titleLarge)
         LazyRow(contentPadding=PaddingValues(horizontal=edge,vertical=gap),horizontalArrangement=Arrangement.spacedBy(gap)) {
+            items(shows) { show -> ShowPoster(model,p,show) {open(show.id)} }
             items(mapped) { (file,card) ->
                 Column(Modifier.width(p.size()).select { choice=file }) {
                     val poster=card.data.optString("poster")
@@ -258,14 +280,117 @@ private fun LocalShelf(model:LibraryModel,p:Preferences) {
                         if(poster.isBlank()) Text(card.title) else Artwork(model.online,poster,Modifier.fillMaxSize())
                     }
                     Text(card.title,maxLines=1,overflow=TextOverflow.Ellipsis,style=type.titleSmall)
-                    if(card.series) {
-                        val eps=card.data.getJSONArray("episodes")
-                        val nums=(0 until eps.length()).joinToString(", ") { eps.getJSONObject(it).optInt("number").toString() }
-                        Text("S"+card.data.optInt("season")+" · E"+nums,color=palette.secondary)
-                    }
+
                 }
             }
         }
         Text(p.label("Demo collection","Colección de muestra"),Modifier.padding(horizontal=edge),style=type.labelMedium,color=palette.onSurfaceVariant)
+    }
+}
+
+private data class Chapter(val file:LocalVideo,val season:Int?,val number:Int,val part:Int,
+                           val title:String,val summary:String,val minutes:Int,val card:Card?)
+private data class LocalShow(val id:String,val name:String,val episodes:List<Chapter>,val cover:Card?)
+
+private fun groupShows(files:List<LocalVideo>,cards:Map<Pair<String,String>,Card>):List<LocalShow> {
+    val groups=linkedMapOf<SeriesKey,MutableList<Chapter>>()
+    for(file in files) {
+        val card=cards[file.key]?.takeIf { it.item.sourcePath==file.path }
+        if(card?.series==false || (card==null && file.episodes.isEmpty())) continue
+        val data=card?.data
+        val season=if(data!=null && !data.isNull("season")) data.optInt("season") else file.season
+        val numbers=data?.numbers()?.takeIf { it.isNotEmpty() } ?: file.lookup().episodes
+        for((index,n) in numbers.withIndex()) {
+            val ep=data?.optJSONArray("episodes")?.optJSONObject(index)
+            groups.getOrPut(file.seriesKey()) { mutableListOf() }.add(Chapter(file,season,n,index,
+                ep?.optString("title").orEmpty(),ep?.optString("summary").orEmpty(),ep?.optInt("minutes") ?: 0,card))
+        }
+    }
+    return groups.map { (key,rows) ->
+        rows.sortWith(compareBy({it.season ?: Int.MAX_VALUE},{it.number},{it.file.path}))
+        val cover=rows.firstOrNull { it.card?.data?.optBoolean("custom_poster")==true }?.card
+            ?: rows.firstOrNull { !it.card?.data?.optString("poster").isNullOrBlank() }?.card
+            ?: rows.firstNotNullOfOrNull { it.card }
+        LocalShow(key.toString(),cover?.title ?: rows.first().file.title,rows,cover)
+    }.sortedBy { it.name.lowercase() }
+}
+
+@Composable
+private fun ShowPoster(model:LibraryModel,p:Preferences,show:LocalShow,open:()->Unit) {
+    Column(Modifier.width(p.size()).select(open)) {
+        val cover=show.cover?.data?.optString("poster").orEmpty()
+        Box(Modifier.fillMaxWidth().aspectRatio(Cinema.current.ratio).background(palette.surfaceVariant),
+            contentAlignment=Alignment.Center) {
+            if(cover.isNotBlank()) Artwork(model.online,cover,Modifier.fillMaxSize())
+            else if(!p.spoilers) EpisodeFrame(model.online,show.episodes.first().file,0,Modifier.fillMaxSize())
+            if(cover.isBlank()) {
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(alpha=.9f)))))
+                Text(show.name,Modifier.align(Alignment.BottomStart).padding(gap),style=type.titleMedium,fontWeight=FontWeight.Bold)
+            }
+        }
+        if(cover.isNotBlank()) Text(show.name,style=type.titleMedium,maxLines=2)
+        Text("${show.episodes.size} "+p.label("episodes","episodios"),style=type.labelMedium,color=palette.secondary)
+    }
+}
+
+@Composable
+private fun ShowDetails(model:LibraryModel,p:Preferences,show:LocalShow,back:()->Unit) {
+    val seasons=remember(show) { show.episodes.map { it.season ?: -1 }.distinct() }
+    var selected by rememberSaveable(show.id) { mutableIntStateOf(seasons.first()) }
+    val season=selected.takeIf { it in seasons } ?: seasons.first()
+    val rows=remember(show,season) { show.episodes.filter { (it.season ?: -1)==season } }
+    var editing by remember { mutableStateOf<Chapter?>(null) }
+    val state by model.online.status.collectAsState()
+    val scan by model.status.collectAsState()
+    val folders by model.folders.collectAsState(emptyList())
+    val l=p::label
+    val first=rows.first()
+    editing?.let { target ->
+        val episode=show.episodes.firstOrNull { it.file.key==target.file.key } ?: target
+        MatchDialog(episode.file,episode.card,p,model.online) {editing=null}
+    }
+    Column {
+        Row(Modifier.fillMaxWidth().padding(horizontal=gap),verticalAlignment=Alignment.CenterVertically) {
+            IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack,l("Back","Volver")) }
+            Text(show.name,Modifier.weight(1f),style=type.titleLarge,fontWeight=FontWeight.Bold,maxLines=2)
+            TextButton({ editing=first },enabled=!state.busy && !scan.busy) {Text(l("Details","Ficha"))}
+        }
+        LazyRow(contentPadding=PaddingValues(horizontal=edge),horizontalArrangement=Arrangement.spacedBy(gap)) {
+            items(seasons) { n ->
+                FilterChip(n==season,{selected=n},{Text(when(n) {
+                    -1 -> l("Absolute","Absoluta")
+                    0 -> l("Specials","Especiales")
+                    else -> l("Season $n","Temporada $n")
+                })})
+            }
+        }
+        if(state.busy) ProviderStatus(p,model.online)
+        key(season) {
+            LazyColumn(Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=edge,vertical=gap),
+                verticalArrangement=Arrangement.spacedBy(gap)) {
+                val summary=show.cover?.data?.optString("summary").orEmpty()
+                if(summary.isNotBlank()) item {Text(summary,style=type.bodyMedium,color=palette.onSurfaceVariant)}
+                items(rows) { ep ->
+                    val available=ep.file.present && folders.any { it.uri==ep.file.root && it.available }
+                    Row(Modifier.fillMaxWidth().select { editing=ep }.padding(vertical=6.dp),
+                        horizontalArrangement=Arrangement.spacedBy(gap),verticalAlignment=Alignment.CenterVertically) {
+                        val frame=Modifier.widthIn(max=240.dp).fillMaxWidth(.41f).aspectRatio(16/9f).clip(MaterialTheme.shapes.small)
+                        if(p.spoilers) Box(frame.background(palette.surfaceVariant),contentAlignment=Alignment.Center) {
+                            Icon(Icons.Default.Lock,l("Hidden","Oculto"))
+                        } else EpisodeFrame(model.online,ep.file,ep.part,frame)
+                        Column(Modifier.weight(1f)) {
+                            Text(l("Episode ","Episodio ")+ep.number,style=type.labelLarge,color=palette.secondary)
+                            if(ep.title.isNotBlank()) Text(ep.title,style=type.titleMedium,fontWeight=FontWeight.Bold)
+                            if(ep.minutes>0) Text("${ep.minutes} min",style=type.labelSmall)
+                            if(ep.summary.isNotBlank() && !p.spoilers)
+                                Text(ep.summary,style=type.bodySmall,color=palette.onSurfaceVariant)
+                            if(ep.title.isBlank()) Text(ep.file.path.substringAfterLast('/'),style=type.bodySmall,color=palette.onSurfaceVariant)
+                            if(!available) Text(l("Unavailable","No disponible"),color=palette.error,style=type.labelSmall)
+                        }
+                    }
+                    HorizontalDivider(color=palette.surfaceVariant)
+                }
+            }
+        }
     }
 }

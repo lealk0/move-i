@@ -107,7 +107,7 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
     var edit by rememberSaveable { mutableStateOf(false) }
     var local by remember { mutableStateOf(false) }
     var remove by remember { mutableStateOf(false) }
-    var reuse by rememberSaveable { mutableStateOf(false) }
+    var reuse by rememberSaveable { mutableStateOf(file.episodes.isNotEmpty()) }
     var field by rememberSaveable { mutableStateOf("poster") }
     val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if(uri!=null) online.artwork(file,uri,field,p.language)
@@ -157,7 +157,7 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
                     items(eps.length()) { index ->
                         val ep=eps.getJSONObject(index)
                         Column {
-                            if(!p.spoilers) Artwork(online,ep.optString("still"),Modifier.fillMaxWidth().aspectRatio(16/9f))
+                            if(!p.spoilers) EpisodeFrame(online,file,index,Modifier.fillMaxWidth().aspectRatio(16/9f))
                             Text("S"+data.optInt("season")+" E"+ep.optInt("number")+" · "+ep.optString("title"))
                             if(ep.optInt("minutes")>0) Text(ep.optInt("minutes").toString()+" min",style=MaterialTheme.typography.labelSmall)
                             if(!p.spoilers) Text(ep.optString("summary"),style=MaterialTheme.typography.bodySmall)
@@ -169,10 +169,11 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
                 }
                 if(!edit) {
                     item {
+                        if(card==null && file.episodes.isNotEmpty() && !p.spoilers) EpisodeFrame(online,file,0,Modifier.fillMaxWidth().aspectRatio(16/9f))
                         Text(file.path,style=MaterialTheme.typography.bodySmall)
                         if(state.linked) {
                             Button({online.scrape(file,p.language)},enabled=!state.busy) {
-                                Text(if((card?.data?.optInt("id") ?: 0)>0) l("Re-scrape","Actualizar ficha") else l("Scrape","Buscar ficha"))
+                                Text(if((card?.data?.optInt("id") ?: 0)>0) l("Re-scrape","Actualizar ficha") else if(file.episodes.isNotEmpty()) l("Match series","Buscar serie") else l("Scrape","Buscar ficha"))
                             }
                             TextButton({edit=true},enabled=!state.busy) {Text(l("Manual search","Búsqueda manual"))}
                         } else Button({settings=true}) { Text(l("Connect TMDB","Conectar TMDB")) }

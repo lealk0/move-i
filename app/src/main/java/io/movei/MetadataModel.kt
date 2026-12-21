@@ -30,6 +30,7 @@ class MetadataModel(app:Application,private val dao:LibraryDao,private val scope
         prefs.edit().putStringSet("auto",active.value).apply()
     }
     private val vault=TokenStore(app)
+    val frames=EpisodeFrames(app)
     val art=File(app.filesDir,"art")
     private val state=MutableStateFlow(OnlineState(vault.configured()))
     val status=state.asStateFlow()
@@ -61,7 +62,7 @@ class MetadataModel(app:Application,private val dao:LibraryDao,private val scope
         if(token.isNotBlank()) vault.save(value)
         state.update { it.copy(message=1) }
     }
-    private fun provider(lang:String,options:DownloadOptions=DownloadOptions())=TmdbNetwork(vault.read(),lang,art).provider(options)
+    private fun provider(lang:String,options:DownloadOptions=DownloadOptions(),refresh:Boolean=false)=TmdbNetwork(vault.read(),lang,art).provider(options,refresh)
     fun search(q:Lookup,lang:String)=runTask {
         val found=q.ranked(provider(lang).search(q))
         state.update { it.copy(matches=found,searched=q,message=if(found.isEmpty()) 2 else 0) }
@@ -87,7 +88,7 @@ class MetadataModel(app:Application,private val dao:LibraryDao,private val scope
     fun scrape(file:LocalVideo,lang:String)=runTask {
         val old=prior(file)
         val hit=old?.linkedCandidate()
-        val api=provider(lang)
+        val api=provider(lang,refresh=hit!=null)
         val query=file.lookup()
         val details=if(hit!=null) {
             val q=query.copy(tv=hit.tv,season=if(hit.tv) old.optInt("season") else null,episodes=old.numbers())
@@ -101,7 +102,10 @@ class MetadataModel(app:Application,private val dao:LibraryDao,private val scope
             state.update { it.copy(matches=results,searched=query,message=if(results.isEmpty()) 2 else 5) }
         } else {
             store(file,lang,dao.item(file.root,file.docId)?.manual==true,details.keepEdits(old))
-            state.update { it.copy(message=3) }
+            if(query.tv && details.optBoolean("tv")) {
+                val siblings=dao.prior(file.root).filter { it.key!=file.key && it.episodes.isNotBlank() && it.seriesKey()==file.seriesKey() }
+                batch(siblings,lang,api,refresh=hit!=null)
+            } else state.update { it.copy(message=3) }
         }
     }
 
@@ -140,20 +144,29 @@ class MetadataModel(app:Application,private val dao:LibraryDao,private val scope
     fun unlink(file:LocalVideo)=runTask { dao.unlink(file.root,file.docId) }
 
     fun missing(files:List<LocalVideo>,lang:String,options:DownloadOptions=DownloadOptions(),refresh:Boolean=false)=
-        runTask { batch(files,lang,provider(lang,options),refresh) }
+        runTask { batch(files,lang,provider(lang,options,refresh),refresh) }
 
     private suspend fun batch(files:List<LocalVideo>,lang:String,api:Tmdb,refresh:Boolean=false) {
         val stored=dao.existing().associateBy { it.root to it.docId }
         val available=dao.all().filter { it.available }.map { it.uri }.toSet()
         val choices=mutableMapOf<SeriesKey,MutableMap<Int,Candidate>>()
-        for(meta in stored.values.filter { it.manual }) {
+        val roots=files.mapTo(hashSetOf()) { it.root }
+        for(root in roots) for(anchor in dao.prior(root)) {
+            val meta=stored[anchor.key]?.takeIf { it.sourcePath==anchor.path } ?: continue
             val data=JSONObject(meta.payload)
             val hit=data.linkedCandidate() ?: continue
-            if(!hit.tv || !data.optBoolean("reuseSeries")) continue
-            val anchor=dao.video(meta.root,meta.docId)?.takeIf { it.path==meta.sourcePath } ?: continue
+            if(!hit.tv || (meta.manual && !data.optBoolean("reuseSeries"))) continue
             choices.getOrPut(anchor.seriesKey()) { mutableMapOf() }[hit.id]=hit
         }
-        for(file in files) {
+        val pending=mutableListOf<Metadata>()
+        suspend fun flush() {
+            if(pending.isNotEmpty()) {
+                dao.putAll(pending.toList())
+                pending.clear()
+            }
+        }
+        try {
+        for(file in files.sortedWith(episodeOrder)) {
             currentCoroutineContext().ensureActive()
             if(!file.present || file.root !in available) continue
             val record=stored[file.key]?.takeIf { it.sourcePath==file.path }
@@ -174,10 +187,14 @@ class MetadataModel(app:Application,private val dao:LibraryDao,private val scope
                 if(e.code!=404) throw e
                 null
             }
-            if(data!=null) store(file,lang,record?.manual==true,data.keepEdits(old))
+            if(data!=null) {
+                pending.add(Metadata(file.root,file.docId,file.path,lang,record?.manual==true,data.keepEdits(old).toString()))
+                if(pending.size>=50) flush()
+            }
             state.update { it.copy(done=it.done+1,saved=it.saved+(if(data!=null) 1 else 0),
                 review=it.review+(if(data==null) 1 else 0)) }
         }
+        } finally { withContext(NonCancellable) { flush() } }
         state.update { it.copy(message=4,current="") }
     }
 }

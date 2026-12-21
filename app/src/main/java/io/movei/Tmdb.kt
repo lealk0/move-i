@@ -31,12 +31,32 @@ class Tmdb(
     private val get:suspend (String,String?)->JSONObject,
     private val picture:suspend (String,String)->String
 ): Provider {
+    private val resolved=mutableMapOf<Triple<String,Int?,Boolean>,Candidate?>()
+    private val absent=mutableSetOf<String>()
+    private val artwork=mutableMapOf<Pair<String,String>,String>()
+    private suspend fun art(path:String,size:String):String {
+        if(path.isBlank()) return ""
+        return artwork[path to size] ?: picture(path,size).also { artwork[path to size]=it }
+    }
+    private var activeSeason=""
+    private var index=emptyMap<Int,JSONObject>()
+    private suspend fun seasonIndex(id:Int,season:Int):Map<Int,JSONObject> {
+        val path="tv/$id/season/$season"
+        if(activeSeason!=path) {
+            val rows=page(path).rows("episodes").filter { it.optInt("season_number",-1)==season }
+            index=rows.groupBy { it.optInt("episode_number",-1) }.filterValues { it.size==1 }.mapValues { it.value.first() }
+            activeSeason=path
+        }
+        return index
+    }
     private val pages=object:LinkedHashMap<String,JSONObject>(16,0.75f,true) {
         override fun removeEldestEntry(eldest:MutableMap.MutableEntry<String,JSONObject>?)=size>20
     }
     private suspend fun page(path:String,q:String?=null):JSONObject {
         val key="$path?$q"
-        return pages[key] ?: get(path,q).also { pages[key]=it }
+        if(key in absent) throw ProviderFailure(404)
+        return try { pages[key] ?: get(path,q).also { pages[key]=it } }
+        catch(e:ProviderFailure) { if(e.code==404) absent.add(key); throw e }
     }
 
     override suspend fun test() {
@@ -58,11 +78,15 @@ class Tmdb(
 
     suspend fun automatic(query:Lookup):JSONObject? {
         if(query.title.isBlank() || query.title.length>200 || '/' in query.title || '\\' in query.title) return null
-        val results=search(query)
-        val type=if(query.tv) "tv" else "movie"
-        if(page("search/$type",query.title).optInt("total_pages",1)>1) return null
-        val match=query.uniqueMatch(results) ?: return null
-        return details(query,match)
+        if(query.tv && (query.season==null || query.episodes.isEmpty())) return null
+        val key=Triple(query.title,query.year,query.tv)
+        if(key !in resolved) {
+            val results=search(query)
+            val type=if(query.tv) "tv" else "movie"
+            resolved[key]=if(page("search/$type",query.title).optInt("total_pages",1)>1) null
+                else query.uniqueMatch(results)
+        }
+        return details(query,resolved[key] ?: return null)
     }
 
     override suspend fun details(query:Lookup,match:Candidate):JSONObject {
@@ -74,13 +98,12 @@ class Tmdb(
         if(match.tv) {
             val season=requireNotNull(query.season)
             require(query.episodes.isNotEmpty())
-            val list=page("tv/${match.id}/season/$season").rows("episodes")
+            val list=seasonIndex(match.id,season)
             for(n in query.episodes) {
-                val ep=list.singleOrNull { it.optInt("episode_number",-1)==n && it.optInt("season_number",-1)==season }
+                val ep=list[n]
                     ?: throw ProviderFailure(404)
                 episodes.put(JSONObject().put("number",n).put("title",ep.value("name"))
-                    .put("summary",ep.value("overview")).put("minutes",ep.optInt("runtime"))
-                    .put("still",picture(ep.value("still_path"),"w300")))
+                    .put("summary",ep.value("overview")).put("minutes",ep.optInt("runtime")))
             }
         }
         val localTitle=source.value(if(match.tv) "name" else "title").ifBlank { match.title }
@@ -88,8 +111,8 @@ class Tmdb(
             .put("year",match.year).put("id",match.id).put("tv",match.tv)
             .put("summary",source.value("overview")).put("minutes",source.optInt("runtime"))
             .put("genres",source.rows("genres").joinToString(" · ") { it.value("name") })
-            .put("poster",picture(source.value("poster_path"),"w342"))
-            .put("background",picture(source.value("backdrop_path"),"w780"))
+            .put("poster",art(source.value("poster_path"),"w342"))
+            .put("background",art(source.value("backdrop_path"),"w780"))
             .put("season",query.season).put("episodes",episodes)
     }
 }
@@ -135,7 +158,10 @@ class TmdbNetwork(private val token:String,private val language:String,private v
             ""
         } catch(_:IOException) { "" }
     }
-    fun provider(options:DownloadOptions=DownloadOptions())=Tmdb(::api) { path,size ->
-        if(options.accepts(size)) image(path,size) else ""
+    fun provider(options:DownloadOptions=DownloadOptions(),refresh:Boolean=false):Tmdb {
+        val cache=SeasonCache(File(dir.parentFile,"catalog"),language,refresh)
+        return Tmdb({path,q -> cache.read(path) { api(path,q) } }) { path,size ->
+            if(options.accepts(size)) image(path,size) else ""
+        }
     }
 }

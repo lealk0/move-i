@@ -30,6 +30,7 @@ abstract class LibraryDao {
     @Query("SELECT * FROM metadata") abstract fun metadata():Flow<List<Metadata>>
     @Query("SELECT * FROM metadata") abstract suspend fun existing():List<Metadata>
     @Upsert abstract suspend fun put(item:Metadata)
+    @Upsert abstract suspend fun putAll(items:List<Metadata>)
     @Query("DELETE FROM metadata WHERE root=:uri") abstract suspend fun clearMetadata(uri:String)
     @Query("DELETE FROM metadata WHERE root=:uri AND docId=:id") abstract suspend fun unlink(uri:String,id:String)
     @Query("SELECT * FROM roots ORDER BY name") abstract fun folders():Flow<List<Root>>
@@ -71,6 +72,7 @@ abstract class IndexDb : RoomDatabase() {
 /** Each root is committed only after every directory has been read. Never writes to SAF. */
 class Storage(context:Context) {
     private val resolver=context.contentResolver
+    private val versions=context.getSharedPreferences("parser",Context.MODE_PRIVATE)
     val dao=IndexDb.open(context).library()
     private val fields=arrayOf(Doc.COLUMN_DOCUMENT_ID,Doc.COLUMN_DISPLAY_NAME,Doc.COLUMN_MIME_TYPE,
         Doc.COLUMN_SIZE,Doc.COLUMN_LAST_MODIFIED)
@@ -84,6 +86,7 @@ class Storage(context:Context) {
             arrayOf(Doc.COLUMN_DISPLAY_NAME),null,null,null)?.use {
             if(it.moveToFirst()) it.getString(0) else null
         } ?: throw IOException("Root unavailable")
+        val reindex=versions.getInt(root.uri,0)<5
         val previous=dao.prior(root.uri).associateBy { it.docId }.toMutableMap()
         val changes=mutableListOf<LocalVideo>()
         val visited=hashSetOf<String>()
@@ -114,7 +117,7 @@ class Storage(context:Context) {
                     val old=previous.remove(id)
                     found++
                     if(found%50==0) progress(found)
-                    if(old!=null && old.path==path && old.bytes==size && old.modified==modified && old.present) continue
+                    if(!reindex && old!=null && old.path==path && old.bytes==size && old.modified==modified && old.present) continue
                     val h=Identification.parse(path)
                     changes.add(LocalVideo(root.uri,id,path,size,modified,h.title,h.year,h.season,
                         h.episodes.joinToString(", "),h.edition))
@@ -124,6 +127,7 @@ class Storage(context:Context) {
         changes.addAll(previous.values.filter { it.present }.map { it.copy(present=false) })
         job.ensureActive()
         dao.finish(root.copy(name=rootName),changes)
+        versions.edit().putInt(root.uri,5).apply()
         progress(found)
     }
 }

@@ -10,12 +10,23 @@ object Identification {
     private val group = Regex("""^\[[^\]]{1,64}]\s+""")
     private val year = Regex("""\s+(?:\(|\[)?((?:19|20)\d{2})(?:\)|])?$""")
     private val edition = Regex("""(?i)\s+(Director'?s Cut|Extended(?: Cut)?|Theatrical Cut|Edición extendida)$""")
-    private val seasonal = Regex("""(?i)\b(?:(?:s|t|season|temporada)\s*((?:19|20)\d{2}|\d{1,2})\s*-?\s*(?:episode|episodio|cap[ií]tulo|e)\s*|((?:19|20)\d{2}|\d{1,2})x)(\d{1,4})((?:e\d{1,4})*)(?:\s+(?!-?\s*(?:e\d|s\d|\d{1,2}x)).+)?$""")
+    private val seasonal = Regex("""(?i)\b(?:(?:s|t|season|temporada)\s*((?:19|20)\d{2}|\d{1,2})\s*-?\s*(?:episode|episodio|cap[ií]tulo|ep|e)\s*|((?:19|20)\d{2}|\d{1,2})x)(\d{1,4})((?:ep?\d{1,4})*)(?:\s+(?!-?\s*(?:e\d|s\d|\d{1,2}x)).+)?$""")
     private val folder = Regex("""(?i)(?:season|temporada|s)\s*((?:19|20)\d{2}|\d{1,2})""")
-    private val numbered = Regex("""(?i)(?:episode|episodio|cap[ií]tulo|e)?\s*(\d{1,3})(?:\s+-\s+.*)?""")
+    private val numbered = Regex("""(?i)(?:episode|episodio|cap[ií]tulo|ep|e)?\s*(\d{1,3})(?:\s+-\s+.*)?""")
     private val absolute = Regex("""(?i)^(.+?)\s+-\s+(?:(ova|special|especial)\s+)?(\d{1,4})$""")
     private val language = Regex("""(?i)\s+(latino|multi|castellano)$""")
     private fun normalizePart(s: String) = separators.replace(s," ").trim()
+
+    private val release=Regex("""\s+[\[(]((?:19|20)\d{2})[)\]]$""")
+    private val bareEpisode=Regex("""(?i)(?:ep|episode|episodio|cap[ií]tulo|e)\s*(\d{1,4})(?:\s+-\s+.*)?""")
+    private fun series(raw:String,season:Int?,numbers:List<Int>,parent:String):Hint {
+        val title=group.replace(raw,"")
+        val year=release.find(title)
+        val folderDate=release.find(parent)
+        val base=release.replace(title,"")
+        val inherited=if(base.equals(release.replace(parent,""),true)) folderDate else null
+        return Hint(base,(year ?: inherited)?.groupValues?.get(1)?.toInt(),season,numbers)
+    }
 
     fun parse(path: String): Hint {
         val parts = path.replace('\\','/').split('/')
@@ -31,14 +42,14 @@ object Identification {
         seasonal.find(clean)?.let {
             val (season,x,first,tail) = it.destructured
             val name = clean.take(it.range.first).trimEnd(' ','-').ifBlank { fallback }
-            val episodes = listOf(first.toInt()) + tail.lowercase().split("e").mapNotNull(String::toIntOrNull)
-            val seriesName=group.replace(name,"")
-            val date=Regex("""\s+[\[(]((?:19|20)\d{2})[)\]]$""").find(seriesName)
-            return Hint(if(date==null) seriesName else seriesName.take(date.range.first),
-                year=date?.groupValues?.get(1)?.toInt(),season=(season+x).toInt(),episodes=episodes)
+            val episodes = listOf(first.toInt()) + tail.lowercase().split(Regex("ep?")).mapNotNull(String::toIntOrNull)
+            return series(name, (season+x).toInt(), episodes, fallback)
         }
         if (folderSeason != null) numbered.matchEntire(clean)?.let {
-            return Hint(fallback,season=folderSeason,episodes=listOf(it.groupValues[1].toInt()))
+            return series(fallback,folderSeason,listOf(it.groupValues[1].toInt()),fallback)
+        }
+        bareEpisode.matchEntire(clean)?.let {
+            return series(fallback,folderSeason,listOf(it.groupValues[1].toInt()),fallback)
         }
         absolute.matchEntire(clean)?.let {
             val (name,special,n) = it.destructured

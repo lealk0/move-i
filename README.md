@@ -7,7 +7,7 @@ Native Android library for personal video collections. Kotlin, Jetpack Compose a
 1. Establish Move-i Classic, adaptive navigation and reproducible debug builds.
 2. Build the offline browsing experience with clearly labelled fictional titles.
 3. Add read-only folder access, incremental indexing and persistent storage.
-4. Match titles and episode stills with explicit provider opt-in.
+4. Group local episodes and extract thumbnails offline. Fetch descriptions by season with explicit provider opt-in.
 5. Play local files with Media3, save progress and evaluate LibVLC fallback.
 6. Extend collections and metadata, then profile and test on hardware before release.
 

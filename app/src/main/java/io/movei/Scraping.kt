@@ -76,17 +76,6 @@ fun JSONObject.protect(field:String,value:String) {
 fun JSONObject.keepEdits(previous:JSONObject?):JSONObject {
     if(previous==null) return this
     for(field in listOf("poster","background")) if(optString(field).isBlank() && optInt("id")==previous.optInt("id")) put(field,previous.optString(field))
-    if(optInt("id")==previous.optInt("id") && optInt("season")==previous.optInt("season")) {
-        val older=previous.optJSONArray("episodes")
-        val newer=optJSONArray("episodes")
-        if(older!=null && newer!=null) for(i in 0 until newer.length()) {
-            val ep=newer.getJSONObject(i)
-            if(ep.optString("still").isBlank()) for(j in 0 until older.length()) {
-                val prior=older.getJSONObject(j)
-                if(ep.optInt("number")==prior.optInt("number")) ep.put("still",prior.optString("still"))
-            }
-        }
-    }
     for(field in listOf("title","summary","poster","background")) {
         if(previous.optBoolean("custom_$field")) protect(field,previous.optString(field))
     }
@@ -94,11 +83,13 @@ fun JSONObject.keepEdits(previous:JSONObject?):JSONObject {
     return this
 }
 
-data class DownloadOptions(val poster:Boolean=true,val background:Boolean=true,val episodes:Boolean=true) {
+data class DownloadOptions(val poster:Boolean=true,val background:Boolean=true) {
     fun accepts(size:String)=when(size) {
         "w342" -> poster
         "w780" -> background
-        "w300" -> episodes
         else -> false
     }
 }
+
+val episodeOrder = compareBy<LocalVideo>({ searchKey(it.title) },{ it.year ?: 0 },
+    { it.season ?: Int.MAX_VALUE },{ it.episodes.substringBefore(',').toIntOrNull() ?: Int.MAX_VALUE },{ it.path })

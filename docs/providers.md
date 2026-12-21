@@ -10,7 +10,7 @@ The app tests the credential before encrypting it with a device-local Android Ke
 - Scrape library asks for confirmation and searches available files in all authorized folders, including personal titles. Do not run it if titles are private. Movie years and episode numbers are checked locally. A lookup sends the parsed title and language. Additional requests use TMDB IDs, season numbers and image paths. Raw document URIs, complete directory paths and video bytes are not uploaded.
 - Ranking folds accents, case and punctuation. A unique exact title can match without a year. With a matching year, a near match also needs a long title, comparable digits, a score of at least 90 and an eight-point lead. Multi-page results and unverified season numbers require review.
 - Matched records are skipped unless refreshed. Use Manual search for a new match, or Remove metadata to unlink a record. Removing a folder deletes its metadata rows. Shared artwork files remain in private app storage. A renamed item with a reused document ID should be checked manually.
-- The language follows the app for new searches. A missing translation or missing image may leave a field empty. Individual episode stills are used where available. Turn off spoiler protection to see them. Local frame extraction and a cache cleanup UI remain future work.
+- The language follows the app for new searches. A missing translation or missing image may leave a field empty. Episode previews come from the local video and are cached as JPEGs. Spoiler protection hides them. For combined files, preview positions assume equal episode durations.
 - One sequential queue pauses 150 ms between requests, caches recent pages during each operation and stops on HTTP 429. Retry later manually. A cancel may wait for the current network call. Downloads use fixed HTTPS hosts, redirects disabled, and separate unauthenticated image requests.
 
 ## Attribution and licensing
@@ -23,8 +23,12 @@ The automated tests use fixtures and dummy credentials. Test a real account on a
 
 ## Alpha 04 workflow
 
-Files → Connect TMDB → select a folder's Scrape action or Scrape library. Pick posters, backdrops and episode stills for the batch. Metadata is always included. Refresh reuses existing provider IDs and downloads changed artwork paths. Already cached files are reused. The auto switch is per folder, initially off, and independent of the batch image selection. It requests missing matches and all available imagery on startup and rescans. Stop auto, Forget and Disconnect turn it off.
+Files → Connect TMDB → select a folder's Scrape action or Scrape library. Pick posters and backdrops for the batch. Metadata is always included. Refresh reuses existing provider IDs and downloads changed artwork paths. Already cached files are reused. The auto switch is per folder, initially off, and independent of the batch image selection. It requests missing matches and all available imagery on startup and rescans. Stop auto, Forget and Disconnect turn it off.
 
 Tap a file for Scrape, Re-scrape, Manual search, Edit metadata, Change poster, Change backdrop and Remove metadata. Local edits work offline. Custom fields are retained on refresh. Remove metadata clears them too, leaving the original file intact. A later automatic scan may match that file again.
 
 For series, a manual selection can also fill missing episodes with the same parsed series title, year and directory in the same root. Season subfolders are treated as siblings. This mapping lasts while the confirmed file is indexed. Conflicting IDs require review. Absolute episode numbers need a season confirmation. No episode-order conversion is assumed. Files with no year depend on title uniqueness in the provider response. Verify likely remakes manually.
+
+## Series folders
+
+Place each series in a folder named after the show, optionally adding its premiere year. For example, use `Orion (2025)/S1 EP2.mp4` and `Orion (2025)/S1 EP10.mp4`. Season folders are optional. The Series screen sorts numbers numerically. A confirmed show ID allows Move-i to reuse one season response for every locally available episode in that season. Missing numbers never shift descriptions onto other files. Use Refresh for newly aired episodes missing from a cached season. Playback is pending.

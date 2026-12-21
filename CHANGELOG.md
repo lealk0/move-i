@@ -16,3 +16,9 @@ Opt-in TMDB searches, encrypted read token, review and manual matching, episode-
 # 1.0.0-alpha04
 
 Filename-first search, calendar seasons, per-folder auto-scrape, manual confirmation across a series, targeted refresh, artwork selection and protected offline edits. Ambiguous results are kept for review. No video playback in this build.
+
+# 1.0.0-alpha05
+
+- Browse local series by folder, season and numeric episode order, including S1 EP1 naming.
+- Extract and cache episode previews on device. Use season-level metadata and reuse confirmed series IDs.
+- Test 300 episode descriptions with simulated provider responses and synthetic H.264 clips on Android.

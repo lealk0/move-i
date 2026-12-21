@@ -16,7 +16,7 @@ class TmdbTest {
         assertNull(film.uniqueMatch(listOf(hit.copy(year=2019))))
         assertNull(show.copy(season=null).uniqueMatch(listOf(hit.copy(tv=true,title="Orion"))))
     }
-    @Test fun tvStillAndRequestReuse()=runBlocking {
+    @Test fun tvEpisodeDataWithoutStillDownloads()=runBlocking {
         var calls=0
         val service=Tmdb({path,_ ->
             calls++
@@ -26,12 +26,12 @@ class TmdbTest {
                 "tv/1/season/2" -> """{"episodes":[{"season_number":2,"episode_number":5,"name":"Five","still_path":"/5.jpg"},{"season_number":2,"episode_number":6,"name":"Six","still_path":"/6.jpg"}]}"""
                 else -> error(path)
             })
-        },{path,_->path})
+        },{path,size->check(size!="w300");path})
         repeat(2) {
             val data=requireNotNull(service.automatic(show))
             assertEquals("/p.jpg",data.getString("poster"))
-            assertEquals("/5.jpg",data.getJSONArray("episodes").getJSONObject(0).getString("still"))
-            assertEquals("/6.jpg",data.getJSONArray("episodes").getJSONObject(1).getString("still"))
+            assertEquals("Five",data.getJSONArray("episodes").getJSONObject(0).getString("title"))
+            assertFalse(data.getJSONArray("episodes").getJSONObject(1).has("still"))
         }
         assertEquals(3,calls)
         val error=runCatching { service.automatic(show.copy(episodes=listOf(7))) }.exceptionOrNull()
@@ -54,7 +54,7 @@ class TmdbTest {
                 assertEquals("Luna",query)
                 JSONObject("""{"results":[{"id":8,"title":"Moon","original_title":"Luna","release_date":"2020-01-01"}]}""")
             } else JSONObject("""{"id":8,"genres":[{"name":"Drama"}],"runtime":120,"poster_path":null}""")
-        },{path,_->path})
+        },{path,size->check(size!="w300");path})
         val data=requireNotNull(service.automatic(film))
         assertEquals("",data.getString("poster"))
         assertEquals("Drama",data.getString("genres"))

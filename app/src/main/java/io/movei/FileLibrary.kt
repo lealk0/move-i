@@ -37,7 +37,7 @@ fun FileLibrary(model:LibraryModel,p:Preferences) {
     val roots=remember(folders) { folders.associateBy { it.uri } }
     val results=remember(query,videos,cards,onlyMissing) {
         val q=normalize(query)
-        videos.filter { f ->
+        videos.sortedWith(episodeOrder).filter { f ->
             val card=cards[f.key]?.takeIf { it.item.sourcePath==f.path }
             (!onlyMissing || card==null || card.data.optInt("id")==0) && (q.isBlank() || q in normalize(f.title+" "+f.path+" "+card?.title.orEmpty()))
         }
@@ -49,8 +49,8 @@ fun FileLibrary(model:LibraryModel,p:Preferences) {
         verticalArrangement=Arrangement.spacedBy(Cinema.current.gap.dp)) {
         item {
             Text(label("Local files","Archivos locales"),style=type.headlineMedium)
-            Text(label("Read-only scan. Tap a file for details or to identify it.",
-                "Solo lectura. Toca un archivo para identificarlo o ver su ficha."),
+            Text(label("Use a folder per show, e.g. Orion (2025)/S1 EP1.mp4. Episodes appear in Series.",
+                "Una carpeta por serie, por ejemplo Orion (2025)/S1 EP1.mp4. Consulta los capítulos en Series."),
                 color=color.onSurfaceVariant,style=type.bodySmall)
         }
         item {
@@ -104,7 +104,9 @@ fun FileLibrary(model:LibraryModel,p:Preferences) {
             val card=cards[file.key]?.takeIf { it.item.sourcePath==file.path }
             Row(Modifier.fillMaxWidth().clickable(enabled=!status.busy && !network.busy) {selected=file},
                 horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-            if(card!=null) Artwork(online,card.data.optString("poster"),Modifier.width(66.dp).height(99.dp))
+            if(file.episodes.isNotBlank()) {
+                if(!p.spoilers) EpisodeFrame(online,file,0,Modifier.width(98.dp).aspectRatio(16/9f))
+            } else if(card!=null) Artwork(online,card.data.optString("poster"),Modifier.width(66.dp).height(99.dp))
             Column {
                 val info=if(card!=null && card.data.optInt("id")>0) listOfNotNull(
                     card.data.optInt("year").takeIf { it>0 }?.toString(),

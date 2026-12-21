@@ -24,7 +24,6 @@ fun ScrapePanel(p:Preferences,model:MetadataModel,files:List<LocalVideo>,root:Ro
     var refresh by remember { mutableStateOf(false) }
     var poster by remember { mutableStateOf(true) }
     var background by remember { mutableStateOf(true) }
-    var still by remember { mutableStateOf(true) }
     val targets=files.filter { it.present && (root==null || it.root==root.uri) }
     AlertDialog(onDismissRequest=close,title={Text(root?.name ?: l("All folders","Todas las carpetas"))},
         text={LazyColumn {
@@ -37,7 +36,8 @@ fun ScrapePanel(p:Preferences,model:MetadataModel,files:List<LocalVideo>,root:Ro
                 Text(l("Download with this batch","Descargar en este lote"),Modifier.padding(top=12.dp),color=MaterialTheme.colorScheme.secondary)
                 Option(l("Posters","Pósteres"),poster) {poster=it}
                 Option(l("Backdrops","Fondos"),background) {background=it}
-                Option(l("Episode stills","Fotogramas"),still) {still=it}
+                Text(l("Episode frames come from your videos. Descriptions are loaded by season.",
+                    "Los fotogramas salen de tus videos. Las descripciones se consultan por temporada."),style=MaterialTheme.typography.bodySmall)
                 if(root!=null) {
                     Option(l("Auto-scrape this folder","Búsqueda automática en esta carpeta"),auto) {auto=it}
                     Text(l("When enabled, each scan including startup sends missing titles and downloads all available artwork.",
@@ -47,7 +47,7 @@ fun ScrapePanel(p:Preferences,model:MetadataModel,files:List<LocalVideo>,root:Ro
         }},
         confirmButton={TextButton({
             if(root!=null) model.setAuto(root.uri,auto)
-            model.missing(targets,p.language,DownloadOptions(poster,background,still),refresh)
+            model.missing(targets,p.language,DownloadOptions(poster,background),refresh)
             close()
         }) {Text(if(refresh) l("Re-scrape","Actualizar") else l("Scrape missing","Buscar pendientes"))}},
         dismissButton={TextButton(close) {Text(l("Cancel","Cancelar"))}})
