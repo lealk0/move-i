@@ -429,11 +429,7 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                         val shift=kotlin.math.abs(pager.currentPage-page+pager.currentPageOffsetFraction)
                         alpha=1f-.48f*shift.coerceIn(0f,1f)
                     }) {
-                        ShowArt(model,p,show,Modifier.fillMaxSize().graphicsLayer {
-                            val distance=kotlin.math.abs(pager.currentPage-page+pager.currentPageOffsetFraction)
-                            scaleX=1f+.045f*distance.coerceIn(0f,1f)
-                            scaleY=scaleX
-                        })
+                        ShowArt(model,p,show,Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(if(wide) Brush.horizontalGradient(
                             0f to Color.Black.copy(.90f),.26f to Color.Black.copy(.76f),
                             .48f to Color.Black.copy(.49f),.66f to Color.Black.copy(.12f),.82f to Color.Transparent)
