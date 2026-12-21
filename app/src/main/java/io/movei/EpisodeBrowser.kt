@@ -132,6 +132,9 @@ internal fun ShowDetails(model:LibraryModel,p:Preferences,show:LocalShow,shows:L
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide=maxWidth>=560.dp
+        val usable=maxWidth-inset*2
+        val frameWidth=if(wide) (usable*.28f).coerceAtMost(226.dp)
+            else (usable*.37f).coerceAtMost(150.dp)
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
                 IconButton(back) {Icon(Icons.AutoMirrored.Filled.ArrowBack,l("Back","Volver"))}
@@ -161,7 +164,7 @@ internal fun ShowDetails(model:LibraryModel,p:Preferences,show:LocalShow,shows:L
                                     verticalArrangement=Arrangement.spacedBy(if(wide) 6.dp else 10.dp)) {
                                     items(rows,key={it.mark}) { ep ->
                                         val available=ep.file.present && folders.any {it.uri==ep.file.root && it.available}
-                                        EpisodeRow(model,p,ep,available,wide) { inspecting=ep.mark }
+                                        EpisodeRow(model,p,ep,available,wide,frameWidth) { inspecting=ep.mark }
                                     }
                                 }
                             }
@@ -192,7 +195,7 @@ private fun EpisodeImage(model:LibraryModel,p:Preferences,ep:Chapter,modifier:Mo
 }
 
 @Composable
-private fun EpisodeRow(model:LibraryModel,p:Preferences,ep:Chapter,available:Boolean,wide:Boolean,open:()->Unit) {
+private fun EpisodeRow(model:LibraryModel,p:Preferences,ep:Chapter,available:Boolean,wide:Boolean,frameWidth:Dp,open:()->Unit) {
     var focused by remember { mutableStateOf(false) }
     val description=if(p.spoilers && ep.mark !in p.watched) "" else ep.summary
     val title=ep.title.ifBlank { ep.file.path.substringAfterLast('/') }
@@ -200,7 +203,7 @@ private fun EpisodeRow(model:LibraryModel,p:Preferences,ep:Chapter,available:Boo
         .border(2.dp,if(focused) colors.secondary else Color.Transparent,corners)
         .onFocusChanged {focused=it.isFocused}.clickable(onClick=open).padding(6.dp)) {
         Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(if(wide) 18.dp else 12.dp)) {
-            EpisodeImage(model,p,ep,Modifier.widthIn(max=if(wide) 226.dp else 150.dp).fillMaxWidth(if(wide) .28f else .37f))
+            EpisodeImage(model,p,ep,Modifier.width(frameWidth))
             Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(4.dp)) {
                 Text(p.label("Episode ","Episodio ")+ep.number,style=fonts.labelMedium,color=colors.secondary)
                 Text(title,style=if(wide) fonts.titleMedium else fonts.titleSmall,fontWeight=FontWeight.Bold,
