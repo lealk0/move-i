@@ -57,11 +57,25 @@ fun ScrapePanel(p:Preferences,model:MetadataModel,files:List<LocalVideo>,root:Ro
 fun EditDetails(file:LocalVideo,card:Card?,p:Preferences,model:MetadataModel,close:()->Unit) {
     var title by remember { mutableStateOf(card?.title ?: file.title) }
     var summary by remember { mutableStateOf(card?.data?.optString("summary").orEmpty()) }
+    val notes=remember {
+        mutableStateMapOf<Int,String>().apply {
+            val eps=card?.data?.optJSONArray("episodes")
+            if(eps==null) file.lookup().episodes.forEach { put(it,"") }
+            else for(i in 0 until eps.length()) {
+                val ep=eps.getJSONObject(i)
+                put(ep.getInt("number"),ep.optString("summary"))
+            }
+        }
+    }
     AlertDialog(onDismissRequest=close,title={Text(p.label("Edit metadata","Editar ficha"))},
         text={LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)) {
             item {OutlinedTextField(title,{title=it.take(200)},singleLine=true,label={Text(p.label("Title","Título"))})}
             item {OutlinedTextField(summary,{summary=it.take(5000)},minLines=3,maxLines=7,label={Text(p.label("Overview","Sinopsis"))})}
+            for(n in notes.keys.sorted()) item {
+                OutlinedTextField(notes[n].orEmpty(),{notes[n]=it.take(5000)},minLines=2,maxLines=6,
+                    label={Text(p.label("Episode $n overview","Sinopsis del episodio $n"))})
+            }
         }},
-        confirmButton={TextButton({model.edit(file,title.trim(),summary,p.language);close()},enabled=title.isNotBlank()) {Text(p.label("Save","Guardar"))}},
+        confirmButton={TextButton({model.edit(file,title.trim(),summary,p.language,notes.toMap());close()},enabled=title.isNotBlank()) {Text(p.label("Save","Guardar"))}},
         dismissButton={TextButton(close) {Text(p.label("Cancel","Cancelar"))}})
 }

@@ -22,3 +22,9 @@ Filename-first search, calendar seasons, per-folder auto-scrape, manual confirma
 - Browse local series by folder, season and numeric episode order, including S1 EP1 naming.
 - Extract and cache episode previews on device. Use season-level metadata and reuse confirmed series IDs.
 - Test 300 episode descriptions with simulated provider responses and synthetic H.264 clips on Android.
+
+# 1.0.0-alpha06
+
+- Home and Series show a swipeable local collection with focused artwork, title logos when available, year, genre, overview and episode list. Switch titles by touch, mouse or directional focus.
+- Keep the show even when a season or episode is missing. Look up missing Spanish summaries in English by season. Support manual episode descriptions.
+- Test with a seeded offline emulator catalog and mocked TMDB responses. Live TMDB needs an individual token. Playback remains pending.

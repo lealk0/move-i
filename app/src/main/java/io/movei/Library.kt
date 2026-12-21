@@ -22,6 +22,16 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.*
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Refresh
+import kotlinx.coroutines.launch
+import coil.compose.AsyncImage
+import java.io.File
 
 private val posters = listOf(R.drawable.art0,R.drawable.art1,R.drawable.art2,R.drawable.art3,R.drawable.art4,R.drawable.art5)
 private val frames = listOf(R.drawable.frame0,R.drawable.frame1,R.drawable.frame2,R.drawable.frame3,R.drawable.frame4,R.drawable.frame5,R.drawable.frame6,R.drawable.frame7)
@@ -89,14 +99,8 @@ private fun Browse(model:LibraryModel,page: Page, p: Preferences, query: String,
         ShowDetails(model,p,current) { chosen=null }
         return
     }
-    if(page==Page.Shows && showsOnDisk.isNotEmpty()) {
-        Column(Modifier.padding(horizontal=edge)) {
-            Text(p.label("Series","Series"),style=type.headlineMedium,fontWeight=FontWeight.Bold)
-            LazyVerticalGrid(GridCells.Adaptive(p.size()),horizontalArrangement=Arrangement.spacedBy(gap),
-                verticalArrangement=Arrangement.spacedBy(gap),contentPadding=PaddingValues(vertical=edge)) {
-                items(showsOnDisk) { show -> ShowPoster(model,p,show) {chosen=show.id} }
-            }
-        }
+    if(showsOnDisk.isNotEmpty() && (page==Page.Shows || page==Page.Home)) {
+        SeriesBrowser(model,p,showsOnDisk,page==Page.Home) { chosen=it }
         return
     }
     val titles = Demo.titles
@@ -105,7 +109,7 @@ private fun Browse(model:LibraryModel,page: Page, p: Preferences, query: String,
     val saved = titles.filter { it.id.toString() in p.saved }
     if (page == Page.Home) {
         LazyColumn(contentPadding=PaddingValues(bottom=edge),verticalArrangement=Arrangement.spacedBy(edge)) {
-            item { LocalShelf(model,p,showsOnDisk) {chosen=it} }
+            item { MovieShelf(model,p) }
             if (p.banner) item { Hero(titles.first(),p,change,open) }
             listOf(Page.Saved to saved,Page.Movies to movies,Page.Shows to shows).forEach { (section,set) ->
                 if (set.isNotEmpty()) item {
@@ -259,19 +263,19 @@ private fun Settings(p: Preferences,change: (Preferences)->Unit,online:MetadataM
 }
 
 @Composable
-private fun LocalShelf(model:LibraryModel,p:Preferences,shows:List<LocalShow>,open:(String)->Unit) {
+private fun MovieShelf(model:LibraryModel,p:Preferences) {
     val files by model.videos.collectAsState(emptyList())
     val cards by model.online.cards.collectAsState()
     val mapped=remember(files,cards) {
         files.mapNotNull { file -> cards[file.key]?.takeIf { it.item.sourcePath==file.path && !it.series }?.let { file to it } }
     }
-    if(mapped.isEmpty() && shows.isEmpty()) return
+    if(mapped.isEmpty()) return
     var choice by remember { mutableStateOf<LocalVideo?>(null) }
     choice?.let { f -> MatchDialog(f,cards[f.key],p,model.online) { choice=null } }
     Column {
         Text(p.label("Your library","Tu biblioteca"),Modifier.padding(horizontal=edge),style=type.titleLarge)
         LazyRow(contentPadding=PaddingValues(horizontal=edge,vertical=gap),horizontalArrangement=Arrangement.spacedBy(gap)) {
-            items(shows) { show -> ShowPoster(model,p,show) {open(show.id)} }
+
             items(mapped) { (file,card) ->
                 Column(Modifier.width(p.size()).select { choice=file }) {
                     val poster=card.data.optString("poster")
@@ -284,7 +288,7 @@ private fun LocalShelf(model:LibraryModel,p:Preferences,shows:List<LocalShow>,op
                 }
             }
         }
-        Text(p.label("Demo collection","Colección de muestra"),Modifier.padding(horizontal=edge),style=type.labelMedium,color=palette.onSurfaceVariant)
+
     }
 }
 
@@ -308,29 +312,20 @@ private fun groupShows(files:List<LocalVideo>,cards:Map<Pair<String,String>,Card
     }
     return groups.map { (key,rows) ->
         rows.sortWith(compareBy({it.season ?: Int.MAX_VALUE},{it.number},{it.file.path}))
-        val cover=rows.firstOrNull { it.card?.data?.optBoolean("custom_poster")==true }?.card
-            ?: rows.firstOrNull { !it.card?.data?.optString("poster").isNullOrBlank() }?.card
-            ?: rows.firstNotNullOfOrNull { it.card }
+        val entries=rows.mapNotNull { it.card }
+        val base=entries.firstOrNull { it.data.optInt("id")>0 } ?: entries.firstOrNull()
+        val cover=base?.let { card ->
+            val data=org.json.JSONObject(card.data.toString())
+            val related=entries.filter { it.data.optInt("id")==0 || it.data.optInt("id")==data.optInt("id") }
+            for(field in listOf("title","poster","background","summary","logo","genres")) {
+                val best=related.firstOrNull { it.data.optBoolean("custom_$field") }
+                    ?: related.firstOrNull { it.data.optString(field).isNotBlank() }
+                if(best!=null) data.put(field,best.data.optString(field))
+            }
+            card.copy(data=data)
+        }
         LocalShow(key.toString(),cover?.title ?: rows.first().file.title,rows,cover)
     }.sortedBy { it.name.lowercase() }
-}
-
-@Composable
-private fun ShowPoster(model:LibraryModel,p:Preferences,show:LocalShow,open:()->Unit) {
-    Column(Modifier.width(p.size()).select(open)) {
-        val cover=show.cover?.data?.optString("poster").orEmpty()
-        Box(Modifier.fillMaxWidth().aspectRatio(Cinema.current.ratio).background(palette.surfaceVariant),
-            contentAlignment=Alignment.Center) {
-            if(cover.isNotBlank()) Artwork(model.online,cover,Modifier.fillMaxSize())
-            else if(!p.spoilers) EpisodeFrame(model.online,show.episodes.first().file,0,Modifier.fillMaxSize())
-            if(cover.isBlank()) {
-                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(alpha=.9f)))))
-                Text(show.name,Modifier.align(Alignment.BottomStart).padding(gap),style=type.titleMedium,fontWeight=FontWeight.Bold)
-            }
-        }
-        if(cover.isNotBlank()) Text(show.name,style=type.titleMedium,maxLines=2)
-        Text("${show.episodes.size} "+p.label("episodes","episodios"),style=type.labelMedium,color=palette.secondary)
-    }
 }
 
 @Composable
@@ -368,8 +363,13 @@ private fun ShowDetails(model:LibraryModel,p:Preferences,show:LocalShow,back:()-
         key(season) {
             LazyColumn(Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=edge,vertical=gap),
                 verticalArrangement=Arrangement.spacedBy(gap)) {
-                val summary=show.cover?.data?.optString("summary").orEmpty()
-                if(summary.isNotBlank()) item {Text(summary,style=type.bodyMedium,color=palette.onSurfaceVariant)}
+                item {
+                    ShowArt(model,p,show,Modifier.fillMaxWidth().heightIn(max=220.dp).aspectRatio(2.35f).clip(MaterialTheme.shapes.medium))
+                    Spacer(Modifier.height(gap))
+                    Text(show.cover?.data?.optString("summary").orEmpty().ifBlank {
+                        l("Open Details to add the series overview.","Abre Ficha para añadir la sinopsis de la serie.")
+                    },style=type.bodyMedium,color=palette.onSurfaceVariant)
+                }
                 items(rows) { ep ->
                     val available=ep.file.present && folders.any { it.uri==ep.file.root && it.available }
                     Row(Modifier.fillMaxWidth().select { editing=ep }.padding(vertical=6.dp),
@@ -382,8 +382,9 @@ private fun ShowDetails(model:LibraryModel,p:Preferences,show:LocalShow,back:()-
                             Text(l("Episode ","Episodio ")+ep.number,style=type.labelLarge,color=palette.secondary)
                             if(ep.title.isNotBlank()) Text(ep.title,style=type.titleMedium,fontWeight=FontWeight.Bold)
                             if(ep.minutes>0) Text("${ep.minutes} min",style=type.labelSmall)
-                            if(ep.summary.isNotBlank() && !p.spoilers)
-                                Text(ep.summary,style=type.bodySmall,color=palette.onSurfaceVariant)
+                            if(!p.spoilers) Text(ep.summary.ifBlank {
+                                l("Tap to add an overview","Toca para añadir una sinopsis")
+                            },style=type.bodySmall,color=palette.onSurfaceVariant)
                             if(ep.title.isBlank()) Text(ep.file.path.substringAfterLast('/'),style=type.bodySmall,color=palette.onSurfaceVariant)
                             if(!available) Text(l("Unavailable","No disponible"),color=palette.error,style=type.labelSmall)
                         }
@@ -391,6 +392,136 @@ private fun ShowDetails(model:LibraryModel,p:Preferences,show:LocalShow,back:()-
                     HorizontalDivider(color=palette.surfaceVariant)
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ShowArt(model:LibraryModel,p:Preferences,show:LocalShow,modifier:Modifier,poster:Boolean=false) {
+    val data=show.cover?.data
+    val art=data?.optString(if(poster) "poster" else "background").orEmpty()
+    val alternate=data?.optString(if(poster) "background" else "poster").orEmpty()
+    val file=remember(art,alternate,model.online) {
+        listOf(art,alternate).filter { it.isNotBlank() }.map { File(model.online.art,it) }.firstOrNull { it.isFile }
+    }
+    Box(modifier.background(Brush.linearGradient(listOf(palette.primaryContainer,palette.surface)))) {
+        if(file!=null) AsyncImage(file,null,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)
+        else if(!p.spoilers) {
+            val ep=show.episodes.firstOrNull { it.file.present && it.file.bytes>0 }
+            if(ep!=null) EpisodeFrame(model.online,ep.file,ep.part,Modifier.fillMaxSize())
+        }
+    }
+}
+
+@Composable
+private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>,home:Boolean,open:(String)->Unit) {
+    val pager=rememberPagerState(pageCount={shows.size})
+    val index=pager.currentPage.coerceIn(shows.indices)
+    val current=shows[index]
+    val rail=rememberLazyListState()
+    val scope=rememberCoroutineScope()
+    val state by model.online.status.collectAsState()
+    var settings by remember { mutableStateOf(false) }
+    var editing by remember { mutableStateOf<LocalVideo?>(null) }
+    var fetching by remember { mutableStateOf<String?>(null) }
+    val cards by model.online.cards.collectAsState()
+    val l=p::label
+    if(settings) Credentials(p,model.online) {settings=false}
+    editing?.let { f -> MatchDialog(f,cards[f.key],p,model.online) {editing=null} }
+    LaunchedEffect(index) {
+        if(rail.layoutInfo.visibleItemsInfo.none { it.index==index }) rail.scrollToItem(index)
+    }
+    LaunchedEffect(state.busy,state.message,fetching) {
+        if(!state.busy && fetching!=null && state.message!=0) {
+            if(state.message==5 || state.message==2) editing=shows.find { it.id==fetching }?.episodes?.first()?.file
+            if(state.message in 1..4 && state.message!=2) fetching=null
+        }
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val wide=maxWidth>maxHeight
+        val compact=wide && maxHeight<360.dp
+        val heroHeight=if(wide) (maxHeight-if(shows.size>1) 64.dp else 0.dp).coerceAtLeast(236.dp)
+            else (maxHeight*.68f).coerceIn(360.dp,580.dp)
+        LazyColumn(Modifier.fillMaxSize()) {
+            item {
+                HorizontalPager(pager,Modifier.fillMaxWidth().height(heroHeight),key={shows[it].id}) { page ->
+                    val show=shows[page]
+                    val data=show.cover?.data
+                    val anchor=show.episodes.firstOrNull { it.card?.data?.optInt("id")?.let { id -> id>0 }==true }
+                        ?: show.episodes.first()
+                    val logo=data?.optString("logo").orEmpty()
+                    val year=data?.optInt("year")?.takeIf { it>0 } ?: anchor.file.year
+                    val count=show.episodes.size
+                    val overview=data?.optString("summary").orEmpty()
+                    Box(Modifier.fillMaxSize()) {
+                        ShowArt(model,p,show,Modifier.fillMaxSize())
+                        Box(Modifier.fillMaxSize().background(if(wide) Brush.horizontalGradient(
+                            0f to Color.Black.copy(.94f),.38f to Color.Black.copy(.74f),.84f to Color.Transparent)
+                            else Brush.verticalGradient(0f to Color.Transparent,.38f to Color.Black.copy(.45f),.85f to Color.Black)))
+                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.65f to Color.Transparent,1f to Color.Black.copy(.85f))))
+                        Column(Modifier.align(if(wide) Alignment.CenterStart else Alignment.BottomStart)
+                            .fillMaxWidth(if(wide) .67f else 1f).padding(horizontal=edge,vertical=if(compact) 6.dp else 14.dp),
+                            verticalArrangement=Arrangement.spacedBy(if(compact) 4.dp else 9.dp)) {
+                            Text("S E R I E S"+"    /    "+(page+1)+"   ·   "+shows.size,
+                                style=type.labelMedium,color=palette.secondary,fontWeight=FontWeight.Bold)
+                            if(logo.isNotBlank()) AsyncImage(File(model.online.art,logo),show.name,
+                                Modifier.fillMaxWidth(.8f).height(if(compact) 48.dp else 78.dp),alignment=Alignment.CenterStart,contentScale=ContentScale.Fit)
+                            else Text(show.name,fontSize=if(compact) 32.sp else 42.sp,lineHeight=44.sp,
+                                fontWeight=FontWeight.Black,maxLines=if(compact) 1 else 2,overflow=TextOverflow.Ellipsis,color=Color.White)
+                            Text(listOfNotNull(year?.toString(),data?.optString("genres")?.takeIf { it.isNotBlank() },
+                                "$count "+l(if(count==1) "episode" else "episodes",if(count==1) "episodio" else "episodios")).joinToString("   ·   "),
+                                style=type.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color.White)
+                            Text(overview.ifBlank {
+                                if(state.linked) l("Find the poster and episode descriptions on TMDB.","Busca la portada y las sinopsis en TMDB.")
+                                else l("Connect TMDB for artwork and descriptions, or edit details offline.","Conecta TMDB para obtener portadas y sinopsis o edita la ficha sin conexión.")
+                            },style=type.bodyMedium,color=Color.White.copy(.9f),maxLines=if(compact) 3 else 5,overflow=TextOverflow.Ellipsis)
+                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
+                                Button({open(show.id)},shape=MaterialTheme.shapes.small,colors=ButtonDefaults.buttonColors(Color.White,Color.Black),
+                                    contentPadding=PaddingValues(horizontal=13.dp)) {
+                                    Icon(Icons.Default.List,null,Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(l("Episodes","Episodios"),fontWeight=FontWeight.Bold)
+                                }
+                                FilledTonalButton({
+                                    if(!state.linked) settings=true else {
+                                        fetching=show.id
+                                        model.online.scrape(anchor.file,p.language)
+                                    }
+                                },enabled=!state.busy,shape=MaterialTheme.shapes.small,contentPadding=PaddingValues(horizontal=11.dp)) {
+                                    if(state.busy) CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp)
+                                    else if(state.linked) Icon(Icons.Default.Refresh,l("Refresh","Actualizar"),Modifier.size(17.dp))
+                                    Text(if(state.linked) " TMDB" else l("Connect TMDB","Conectar TMDB"),maxLines=1)
+                                }
+                                IconButton({editing=anchor.file}) { Icon(Icons.Default.Info,l("Details","Ficha"),tint=Color.White) }
+                            }
+                            if(fetching==show.id && !state.busy && state.message<0 || fetching==show.id && state.message>=400)
+                                Text(l("Could not update. Open Details to retry.","No se pudo actualizar. Abre Ficha para reintentar."),color=palette.error,style=type.bodySmall)
+                        }
+                    }
+                }
+            }
+            if(!wide || shows.size>1) item {
+                if(!wide) Text(l("Your library","Tu biblioteca"),Modifier.padding(horizontal=edge,vertical=8.dp),style=type.titleMedium,fontWeight=FontWeight.Bold)
+                LazyRow(state=rail,contentPadding=PaddingValues(horizontal=edge,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                    itemsIndexed(shows,key={_,s->s.id}) { i,show ->
+                        val interaction=remember { MutableInteractionSource() }
+                        val hover by interaction.collectIsHoveredAsState()
+                        fun preview() { if(i!=pager.currentPage) scope.launch { pager.animateScrollToPage(i) } }
+                        LaunchedEffect(hover) { if(hover) preview() }
+                        val selected=show.id==current.id
+                        val shape=MaterialTheme.shapes.small
+                        Box(Modifier.size(if(wide) 136.dp else 106.dp,if(wide) 52.dp else 148.dp)
+                            .clip(shape).border(2.dp,if(selected) palette.secondary else Color.Transparent,shape)
+                            .onFocusChanged { if(it.isFocused) preview() }.hoverable(interaction)
+                            .clickable { if(selected) open(show.id) else preview() }) {
+                            ShowArt(model,p,show,Modifier.fillMaxSize(),poster=!wide)
+                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.94f)))))
+                            Text(show.name,Modifier.align(Alignment.BottomStart).padding(8.dp),color=Color.White,style=type.labelLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+            if(home) item { MovieShelf(model,p) }
         }
     }
 }

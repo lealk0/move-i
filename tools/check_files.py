@@ -41,6 +41,8 @@ adb("shell","touch","/sdcard/MoveTest/Orion/Season_2/05.mkv","/sdcard/MoveTest/L
 for n,clip in zip((10,2,1),json.loads(Path("tools/frames.json").read_text())):
     Path("fixture.mp4").write_bytes(base64.b64decode(clip))
     adb("push","fixture.mp4",f"/sdcard/MoveTest/Orion/S1 EP{n}.mp4")
+adb("shell","mkdir","-p","/sdcard/MoveTest/Tide")
+adb("push","fixture.mp4","/sdcard/MoveTest/Tide/S1 EP1.mp4")
 time.sleep(2)
 tap("Files")
 assert find("Local files")
@@ -62,7 +64,7 @@ else:
     raise AssertionError("MoveTest missing")
 tap("Use this folder")
 tap("Allow")
-assert find("Files · 5",attempts=5)
+assert find("Files · 6",attempts=5)
 assert find("(?s).*Luna.*")
 capture("index")
 tap("(?s).*Luna.*")
@@ -75,14 +77,61 @@ tap("Save")
 assert find("Details saved")
 adb("shell","input","keyevent","4")
 adb("shell","am","force-stop","io.movei")
+# Seed only the disposable emulator's offline catalog. Use the demo artwork
+# and synthetic plots, never a personal credential or network connection.
+import sqlite3
+import tempfile
+def app_read(name):
+    return subprocess.check_output(["adb","exec-out","run-as","io.movei","cat",name])
+def app_write(name,content):
+    subprocess.run(["adb","shell","-T","run-as","io.movei","dd","of="+name,"bs=65536"],input=content,check=True)
+
+db="databases/move-i.db"
+with tempfile.TemporaryDirectory() as folder:
+    dest=Path(folder)/"move-i.db"
+    dest.write_bytes(app_read(db))
+    if "move-i.db-wal" in adb("shell","run-as","io.movei","ls","databases").split():
+        Path(str(dest)+"-wal").write_bytes(app_read(db+"-wal"))
+    cx=sqlite3.connect(dest)
+    adb("shell","run-as","io.movei","mkdir","-p","files/art")
+    for n in [0,1]:
+        name=f"art{n}.webp"
+        app_write("files/art/"+name,Path("app/src/main/res/drawable-nodpi",name).read_bytes())
+    for root,doc,path,title,season,episodes in cx.execute("SELECT root,docId,path,title,season,episodes FROM videos WHERE season IS NOT NULL").fetchall():
+        n=int(episodes)
+        water=title=="Tide"
+        pic="art1.webp" if water else "art0.webp"
+        plot="A diver follows a mysterious call beneath the ice." if water else "When a second moon appears, a stranded crew follows a signal across a silent planet."
+        ep={1:("First light","A signal breaks the silence."),2:("The ridge","Vega climbs beyond the last beacon."),10:("Home","The crew faces a final choice.")}.get(n,("Echo","A new path opens."))
+        payload=dict(title=title,tv=True,year=2025,season=season,poster=pic,background=pic,genres="Adventure",summary=plot,
+                     episodes=[dict(number=n,title=ep[0],summary=ep[1])])
+        cx.execute("INSERT OR REPLACE INTO metadata(root,docId,sourcePath,language,manual,payload) VALUES(?,?,?,?,?,?)",(root,doc,path,"en-US",1,json.dumps(payload)))
+    cx.commit()
+    cx.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchall()
+    cx.close()
+    adb("shell","run-as","io.movei","rm","-f",db+"-wal",db+"-shm")
+    app_write(db,dest.read_bytes())
 adb("shell","am","start","-W","-n","io.movei/.MainActivity")
 assert find("Your library",attempts=6)
 tap("Series")
-tap("(?s).*Orion.*")
+assert find("(?s).*second moon.*")
+capture("hero")
+adb("shell","input","swipe","890","810","110","810","300")
+assert find("(?s).*diver follows.*")
+capture("other")
+adb("shell","input","swipe","110","810","900","810","300")
+assert find("(?s).*second moon.*")
+adb("shell","settings","put","system","user_rotation","1")
+time.sleep(4)
+capture("wide")
+adb("shell","settings","put","system","user_rotation","0")
+time.sleep(4)
+tap("Episodes")
 assert find("Season 1")
 capture("episodes")
 assert find("(?s).*Frame · S1 EP2.mp4.*",attempts=6)
 capture("episodes")
+assert find("(?s).*signal breaks.*")
 rows=[m.group(1) for node in screen().iter("node")
       if (m:=re.search(r"Episode (\d+)\b",node.get("text","")))]
 assert rows==["1","2","10"],rows
@@ -91,11 +140,11 @@ assert len({adb("shell","run-as","io.movei","sha256sum","cache/frames/"+f).split
 tap("Season 2")
 assert find("(?s).*Episode 5.*")
 tap("Files")
-assert find("Files · 5")
+assert find("Files · 6")
 tap("Rescan")
-assert find("Files · 5")
+assert find("Files · 6")
 tap("Forget")
 tap("Forget")
 assert find("Add folder")
-assert not find("Files · 5",attempts=1)
+assert not find("Files · 6",attempts=1)
 adb("shell","test","-f","/sdcard/MoveTest/Orion/Season_2/05.mkv")

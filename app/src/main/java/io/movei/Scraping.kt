@@ -75,9 +75,20 @@ fun JSONObject.protect(field:String,value:String) {
 /** Re-fetching cannot silently erase an edited field or a custom image. */
 fun JSONObject.keepEdits(previous:JSONObject?):JSONObject {
     if(previous==null) return this
-    for(field in listOf("poster","background")) if(optString(field).isBlank() && optInt("id")==previous.optInt("id")) put(field,previous.optString(field))
+    for(field in listOf("poster","background","logo")) if(optString(field).isBlank() && optInt("id")==previous.optInt("id")) put(field,previous.optString(field))
     for(field in listOf("title","summary","poster","background")) {
         if(previous.optBoolean("custom_$field")) protect(field,previous.optString(field))
+    }
+    if(optInt("id")==previous.optInt("id") && optInt("season")==previous.optInt("season") || previous.optInt("id")==0) {
+        val old=previous.optJSONArray("episodes")
+        val fresh=optJSONArray("episodes")
+        if(old!=null && fresh!=null) for(i in 0 until fresh.length()) {
+            val ep=fresh.getJSONObject(i)
+            val saved=(0 until old.length()).map { old.getJSONObject(it) }
+                .firstOrNull { it.optInt("number")==ep.optInt("number") } ?: continue
+            if(saved.optBoolean("custom_summary")) ep.protect("summary",saved.optString("summary"))
+            else if(ep.optString("summary").isBlank()) ep.put("summary",saved.optString("summary"))
+        }
     }
     if(previous.optBoolean("reuseSeries") && previous.optInt("id")==optInt("id")) put("reuseSeries",true)
     return this
@@ -86,7 +97,7 @@ fun JSONObject.keepEdits(previous:JSONObject?):JSONObject {
 data class DownloadOptions(val poster:Boolean=true,val background:Boolean=true) {
     fun accepts(size:String)=when(size) {
         "w342" -> poster
-        "w780" -> background
+        "w780","w500" -> background
         else -> false
     }
 }

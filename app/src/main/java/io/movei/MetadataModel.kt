@@ -115,10 +115,16 @@ class MetadataModel(app:Application,private val dao:LibraryDao,private val scope
         return JSONObject().put("title",file.title).put("year",file.year).put("tv",file.episodes.isNotBlank())
             .put("season",file.season).put("episodes",episodes)
     }
-    fun edit(file:LocalVideo,title:String,summary:String,lang:String)=runTask {
+    fun edit(file:LocalVideo,title:String,summary:String,lang:String,notes:Map<Int,String>)=runTask {
         val data=prior(file) ?: local(file)
         if(title!=data.optString("title") || data.optInt("id")==0) data.protect("title",title)
         if(summary!=data.optString("summary")) data.protect("summary",summary)
+        val eps=data.getJSONArray("episodes")
+        for(i in 0 until eps.length()) {
+            val ep=eps.getJSONObject(i)
+            val note=notes[ep.getInt("number")] ?: continue
+            if(note!=ep.optString("summary")) ep.protect("summary",note)
+        }
         store(file,lang,true,data)
         state.update { it.copy(message=3) }
     }

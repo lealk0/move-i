@@ -32,3 +32,9 @@ For series, a manual selection can also fill missing episodes with the same pars
 ## Series folders
 
 Place each series in a folder named after the show, optionally adding its premiere year. For example, use `Orion (2025)/S1 EP2.mp4` and `Orion (2025)/S1 EP10.mp4`. Season folders are optional. The Series screen sorts numbers numerically. A confirmed show ID allows Move-i to reuse one season response for every locally available episode in that season. Missing numbers never shift descriptions onto other files. Use Refresh for newly aired episodes missing from a cached season. Playback is pending.
+
+## Series previews
+
+Swipe the large image or select another poster to preview it. Episodes opens the complete synopsis and local seasons. Connect TMDB, then tap the TMDB refresh button on a series to retrieve its art and descriptions. This is also how to update old matches. Use Details for ambiguous matches or offline edits. Spoiler protection hides episode plots and local frames.
+
+Series requests include the image catalog for logos and language-neutral backdrops. When Spanish text is missing, Move-i may request one English copy of the relevant series or season. Missing chapters retain their original episode numbers. No episode images are requested from the provider.

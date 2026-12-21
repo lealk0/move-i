@@ -34,8 +34,10 @@ class TmdbTest {
             assertFalse(data.getJSONArray("episodes").getJSONObject(1).has("still"))
         }
         assertEquals(3,calls)
-        val error=runCatching { service.automatic(show.copy(episodes=listOf(7))) }.exceptionOrNull()
-        assertEquals(404,(error as ProviderFailure).code)
+        val partial=requireNotNull(service.automatic(show.copy(episodes=listOf(7))))
+        assertEquals("Series",partial.getString("summary"))
+        assertEquals("/p.jpg",partial.getString("poster"))
+        assertEquals(7,partial.getJSONArray("episodes").getJSONObject(0).getInt("number"))
     }
     @Test fun avoidSendingPathQueries()=runBlocking {
         val service=Tmdb({_,_-> error("Unexpected request")},{_,_->""})

@@ -43,7 +43,11 @@ class Tmdb(
     private suspend fun seasonIndex(id:Int,season:Int):Map<Int,JSONObject> {
         val path="tv/$id/season/$season"
         if(activeSeason!=path) {
-            val rows=page(path).rows("episodes").filter { it.optInt("season_number",-1)==season }
+            val episodes=try { page(path).rows("episodes") } catch(e:ProviderFailure) {
+                if(e.code!=404) throw e
+                emptyList()
+            }
+            val rows=episodes.filter { it.optInt("season_number",-1)==season }
             index=rows.groupBy { it.optInt("episode_number",-1) }.filterValues { it.size==1 }.mapValues { it.value.first() }
             activeSeason=path
         }
@@ -100,8 +104,7 @@ class Tmdb(
             require(query.episodes.isNotEmpty())
             val list=seasonIndex(match.id,season)
             for(n in query.episodes) {
-                val ep=list[n]
-                    ?: throw ProviderFailure(404)
+                val ep=list[n] ?: JSONObject()
                 episodes.put(JSONObject().put("number",n).put("title",ep.value("name"))
                     .put("summary",ep.value("overview")).put("minutes",ep.optInt("runtime")))
             }
@@ -109,10 +112,11 @@ class Tmdb(
         val localTitle=source.value(if(match.tv) "name" else "title").ifBlank { match.title }
         return JSONObject().put("title",localTitle).put("original",match.original)
             .put("year",match.year).put("id",match.id).put("tv",match.tv)
-            .put("summary",source.value("overview")).put("minutes",source.optInt("runtime"))
+            .put("summary",source.value("overview").ifBlank { match.overview }).put("minutes",source.optInt("runtime"))
             .put("genres",source.rows("genres").joinToString(" · ") { it.value("name") })
             .put("poster",art(source.value("poster_path"),"w342"))
             .put("background",art(source.value("backdrop_path"),"w780"))
+            .put("logo",art(source.value("moveLogo"),"w500"))
             .put("season",query.season).put("episodes",episodes)
     }
 }
@@ -135,12 +139,56 @@ class TmdbNetwork(private val token:String,private val language:String,private v
         currentCoroutineContext().ensureActive()
         return data
     }
-    suspend fun api(path:String,query:String?):JSONObject {
+    suspend fun api(path:String,query:String?,locale:String=language):JSONObject {
         val url="https://api.themoviedb.org/3/".toHttpUrl().newBuilder().addPathSegments(path)
-            .addQueryParameter("language",language)
+            .addQueryParameter("language",locale)
+        if(path.matches(Regex("tv/[0-9]+")) && locale==language) {
+            url.addQueryParameter("append_to_response","images")
+                .addQueryParameter("include_image_language",locale.take(2)+",en,null")
+        }
         if(query!=null) url.addQueryParameter("query",query).addQueryParameter("include_adult","false")
         val req=Request.Builder().url(url.build()).header("Authorization","Bearer $token").build()
         return JSONObject(bytes(req,4_000_000).toString(Charsets.UTF_8))
+    }
+    // Keep only selected image paths in the cache. An optional translation
+    // request covers the entire season, including episodes out of local order.
+    private suspend fun localized(path:String,query:String?):JSONObject {
+        val data=api(path,query)
+        if(!path.startsWith("tv/")) return data
+        val images=data.remove("images") as? JSONObject
+        fun pick(field:String,order:List<String>):String {
+            val candidates=images?.optJSONArray(field) ?: return ""
+            return (0 until candidates.length()).mapNotNull { candidates.optJSONObject(it) }
+                .filter { safe.matches(it.value("file_path")) }
+                .minByOrNull { order.indexOf(it.value("iso_639_1")).let { n -> if(n<0) 9 else n } }
+                ?.value("file_path").orEmpty()
+        }
+        val languages=listOf(language.take(2),"en","")
+        if(images!=null) {
+            data.put("moveLogo",pick("logos",languages))
+            if(data.value("poster_path").isBlank()) data.put("poster_path",pick("posters",languages))
+            val background=pick("backdrops",listOf("")+languages)
+            if(background.isNotBlank()) data.put("backdrop_path",background)
+        }
+        if(language.startsWith("en")) return data
+        val season="/season/" in path
+        val missing=if(season) data.rows("episodes").filter {
+            it.value("overview").isBlank() || it.value("name").isBlank()
+        } else listOf(data).filter { it.value("overview").isBlank() || it.value("poster_path").isBlank() }
+        if(missing.isEmpty()) return data
+        val other=try { api(path,query,"en-US") } catch(e:IOException) {
+            currentCoroutineContext().ensureActive()
+            return data
+        }
+        val lookup=if(season) other.rows("episodes").associateBy {
+            it.optInt("season_number") to it.optInt("episode_number")
+        } else emptyMap()
+        for(row in missing) {
+            val alt=if(!season) other else lookup[row.optInt("season_number") to row.optInt("episode_number")] ?: continue
+            for(key in listOf("overview","name","poster_path","backdrop_path"))
+                if(row.value(key).isBlank() && alt.value(key).isNotBlank()) row.put(key,alt.value(key))
+        }
+        return data
     }
     suspend fun image(path:String,size:String):String {
         if(!safe.matches(path)) return ""
@@ -160,7 +208,7 @@ class TmdbNetwork(private val token:String,private val language:String,private v
     }
     fun provider(options:DownloadOptions=DownloadOptions(),refresh:Boolean=false):Tmdb {
         val cache=SeasonCache(File(dir.parentFile,"catalog"),language,refresh)
-        return Tmdb({path,q -> cache.read(path) { api(path,q) } }) { path,size ->
+        return Tmdb({path,q -> cache.read(path) { localized(path,q) } }) { path,size ->
             if(options.accepts(size)) image(path,size) else ""
         }
     }
