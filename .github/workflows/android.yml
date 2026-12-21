@@ -44,8 +44,11 @@ jobs:
             test -n "$ini"
             export ANDROID_AVD_HOME="$(dirname "$ini")"
           fi
+          # Keep the phone layout while lowering the software renderer's buffer size.
+          sed -i -E '/^(hw.lcd.(height|width|density)|skin.(name|path)) *=/d' "$ANDROID_AVD_HOME/move.avd/config.ini"
+          printf '\nhw.lcd.width=720\nhw.lcd.height=1560\nhw.lcd.density=294\nskin.name=720x1560\n' >> "$ANDROID_AVD_HOME/move.avd/config.ini"
           emulator -list-avds | grep -x move
-          emulator -avd move -memory 3072 -cores 2 -no-window -no-snapshot -no-audio -gpu swiftshader_indirect > emulator.log 2>&1 &
+          emulator -avd move -memory 3072 -cores 2 -no-window -no-snapshot -no-audio -gpu swiftshader -feature -Vulkan > emulator.log 2>&1 &
           emu_pid=$!
           sleep 5
           kill -0 "$emu_pid" || { cat emulator.log; exit 1; }
