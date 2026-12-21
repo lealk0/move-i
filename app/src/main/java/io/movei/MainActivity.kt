@@ -39,10 +39,10 @@ fun Shell(spanish: Boolean, content: @Composable (Page) -> Unit) {
     BackHandler(page != Page.Home) { page = Page.Home }
     val colors = MaterialTheme.colorScheme
     Surface(color = colors.background, modifier = Modifier.fillMaxSize()) {
-        BoxWithConstraints(Modifier.safeDrawingPadding()) {
+        BoxWithConstraints(Modifier.windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal + WindowInsetsSides.Bottom))) {
             val wide = maxWidth > maxHeight || maxWidth >= 720.dp
             Row {
-                if (wide) NavigationRail(windowInsets = WindowInsets(0), containerColor = colors.surface) {
+                if (wide) NavigationRail(windowInsets = WindowInsets.safeDrawing.only(WindowInsetsSides.Top), containerColor = colors.surface) {
                     Page.entries.forEach { p ->
                         NavigationRailItem(page == p, { page = p },
                             { Icon(p.icon, if (spanish) p.es else p.en) },

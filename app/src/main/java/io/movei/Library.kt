@@ -57,8 +57,36 @@ fun Library(model: LibraryModel) {
         var query by rememberSaveable { mutableStateOf("") }
         val back = { selected = -1 }
         BackHandler(selected != -1) { back() }
-        Column {
-            Row(Modifier.fillMaxWidth().padding(horizontal = gap),verticalAlignment=Alignment.CenterVertically) {
+        val files by model.videos.collectAsState(emptyList())
+        val cards by model.online.cards.collectAsState()
+        val shows=remember(files,cards) { groupShows(files,cards) }
+        var chosen by rememberSaveable(page) { mutableStateOf<String?>(null) }
+        val current=shows.firstOrNull { it.id==chosen }
+        val preview=selected == -1 && current==null && shows.isNotEmpty() && (page==Page.Home || page==Page.Shows)
+        val top=WindowInsets.safeDrawing.asPaddingValues().calculateTopPadding()
+        val header=top+48.dp
+        Box(Modifier.fillMaxSize()) {
+            val duration = Cinema.current.transitionMs
+            Crossfade(selected,modifier=Modifier.padding(top=if(preview) 0.dp else header),
+                animationSpec=tween(duration),label="library") { id ->
+                when(id) {
+                    -3 -> FileLibrary(model,prefs)
+                    -2 -> Settings(prefs,model::change,model.online)
+                    -1 -> when {
+                        current!=null -> {
+                            BackHandler(selected == -1) { chosen=null }
+                            ShowDetails(model,prefs,current) { chosen=null }
+                        }
+                        preview -> SeriesBrowser(model,prefs,shows,page==Page.Home,header) { chosen=it }
+                        else -> Browse(model,page,prefs,query,{ query = it },{ selected = it },model::change)
+                    }
+                    else -> Details(Demo.titles.first { it.id == id },prefs,model::change)
+                }
+            }
+            if(preview) Box(Modifier.fillMaxWidth().height(header+32.dp).background(Brush.verticalGradient(
+                0f to Color.Black.copy(.65f), .58f to Color.Black.copy(.36f), 1f to Color.Transparent)))
+            Row(Modifier.fillMaxWidth().padding(top=top).height(48.dp).padding(horizontal=gap),
+                verticalAlignment=Alignment.CenterVertically) {
                 if (selected != -1) IconButton(onClick = back) {
                     Icon(Icons.AutoMirrored.Filled.ArrowBack,prefs.label("Back","Volver"))
                 }
@@ -66,21 +94,11 @@ fun Library(model: LibraryModel) {
                 Text("-i",color=palette.secondary,fontSize=26.sp,fontWeight=FontWeight.Black)
                 Spacer(Modifier.weight(1f))
                 if (selected != -3) {
-                    val libraryFiles by model.videos.collectAsState(emptyList())
-                    if(libraryFiles.isEmpty()) Text("DEMO",style=type.labelSmall,color=palette.secondary,letterSpacing=2.sp)
-                    TextButton({ selected = -3 }) { Text(prefs.label("Files","Archivos"),color=palette.secondary) }
+                    if(files.isEmpty()) Text("DEMO",style=type.labelSmall,color=palette.secondary,letterSpacing=2.sp)
+                    TextButton({ selected = -3 }) { Text(prefs.label("Files","Archivos"),color=if(preview) Color.White else palette.secondary) }
                 }
                 if (selected != -2) IconButton({ selected = -2 }) {
                     Icon(Icons.Default.Settings,prefs.label("Settings","Ajustes"))
-                }
-            }
-            val duration = Cinema.current.transitionMs
-            Crossfade(selected, animationSpec=tween(duration),label="library") { id ->
-                when(id) {
-                    -3 -> FileLibrary(model,prefs)
-                    -2 -> Settings(prefs,model::change,model.online)
-                    -1 -> Browse(model,page,prefs,query,{ query = it },{ selected = it },model::change)
-                    else -> Details(Demo.titles.first { it.id == id },prefs,model::change)
                 }
             }
         }
@@ -89,20 +107,6 @@ fun Library(model: LibraryModel) {
 
 @Composable
 private fun Browse(model:LibraryModel,page: Page, p: Preferences, query: String, edit: (String)->Unit, open: (Int)->Unit, change: (Preferences)->Unit) {
-    val files by model.videos.collectAsState(emptyList())
-    val cards by model.online.cards.collectAsState()
-    val showsOnDisk=remember(files,cards) { groupShows(files,cards) }
-    var chosen by rememberSaveable(page) { mutableStateOf<String?>(null) }
-    val current=showsOnDisk.firstOrNull { it.id==chosen }
-    if(current!=null) {
-        BackHandler { chosen=null }
-        ShowDetails(model,p,current) { chosen=null }
-        return
-    }
-    if(showsOnDisk.isNotEmpty() && (page==Page.Shows || page==Page.Home)) {
-        SeriesBrowser(model,p,showsOnDisk,page==Page.Home) { chosen=it }
-        return
-    }
     val titles = Demo.titles
     val movies = titles.filterNot { it.series }
     val shows = titles.filter { it.series }
@@ -414,7 +418,7 @@ private fun ShowArt(model:LibraryModel,p:Preferences,show:LocalShow,modifier:Mod
 }
 
 @Composable
-private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>,home:Boolean,open:(String)->Unit) {
+private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>,home:Boolean,header:Dp,open:(String)->Unit) {
     val pager=rememberPagerState(pageCount={shows.size})
     val index=pager.currentPage.coerceIn(shows.indices)
     val current=shows[index]
@@ -439,9 +443,12 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
     }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide=maxWidth>maxHeight
-        val compact=wide && maxHeight<360.dp
-        val heroHeight=if(wide) (maxHeight-if(shows.size>1) 64.dp else 0.dp).coerceAtLeast(236.dp)
-            else (maxHeight*.68f).coerceIn(360.dp,580.dp)
+        val heroHeight=if(wide) (maxHeight-if(shows.size>1) 64.dp else 0.dp).coerceAtLeast(header+226.dp)
+            else ((maxHeight-header)*.70f).coerceIn(360.dp,580.dp)+header
+        val available=heroHeight-header
+        val compact=available<335.dp
+        val logoHeight=if(wide) (available*.39f).coerceIn(80.dp,184.dp)
+            else (available*.32f).coerceIn(104.dp,156.dp)
         LazyColumn(Modifier.fillMaxSize()) {
             item {
                 HorizontalPager(pager,Modifier.fillMaxWidth().height(heroHeight),key={shows[it].id}) { page ->
@@ -456,16 +463,17 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                     Box(Modifier.fillMaxSize()) {
                         ShowArt(model,p,show,Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(if(wide) Brush.horizontalGradient(
-                            0f to Color.Black.copy(.94f),.38f to Color.Black.copy(.74f),.84f to Color.Transparent)
+                            0f to Color.Black.copy(.88f),.34f to Color.Black.copy(.72f),.78f to Color.Transparent)
                             else Brush.verticalGradient(0f to Color.Transparent,.38f to Color.Black.copy(.45f),.85f to Color.Black)))
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.65f to Color.Transparent,1f to Color.Black.copy(.85f))))
                         Column(Modifier.align(if(wide) Alignment.CenterStart else Alignment.BottomStart)
-                            .fillMaxWidth(if(wide) .67f else 1f).padding(horizontal=edge,vertical=if(compact) 6.dp else 14.dp),
-                            verticalArrangement=Arrangement.spacedBy(if(compact) 4.dp else 9.dp)) {
-                            Text("S E R I E S"+"    /    "+(page+1)+"   ·   "+shows.size,
+                            .fillMaxWidth(if(wide) .62f else 1f).padding(top=header)
+                            .padding(horizontal=edge,vertical=if(compact) 5.dp else 12.dp),
+                            verticalArrangement=Arrangement.spacedBy(if(compact) 4.dp else 8.dp)) {
+                            if(logo.isBlank() && !compact) Text("S E R I E S    /    "+(page+1)+"   ·   "+shows.size,
                                 style=type.labelMedium,color=palette.secondary,fontWeight=FontWeight.Bold)
                             if(logo.isNotBlank()) AsyncImage(File(model.online.art,logo),show.name,
-                                Modifier.fillMaxWidth(.8f).height(if(compact) 48.dp else 78.dp),alignment=Alignment.CenterStart,contentScale=ContentScale.Fit)
+                                Modifier.fillMaxWidth(.95f).height(logoHeight),alignment=Alignment.CenterStart,contentScale=ContentScale.Fit)
                             else Text(show.name,fontSize=if(compact) 32.sp else 42.sp,lineHeight=44.sp,
                                 fontWeight=FontWeight.Black,maxLines=if(compact) 1 else 2,overflow=TextOverflow.Ellipsis,color=Color.White)
                             Text(listOfNotNull(year?.toString(),data?.optString("genres")?.takeIf { it.isNotBlank() },
@@ -474,7 +482,7 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                             Text(overview.ifBlank {
                                 if(state.linked) l("Find the poster and episode descriptions on TMDB.","Busca la portada y las sinopsis en TMDB.")
                                 else l("Connect TMDB for artwork and descriptions, or edit details offline.","Conecta TMDB para obtener portadas y sinopsis o edita la ficha sin conexión.")
-                            },style=type.bodyMedium,color=Color.White.copy(.9f),maxLines=if(compact) 3 else 5,overflow=TextOverflow.Ellipsis)
+                            },modifier=Modifier.weight(1f,fill=false),style=type.bodyMedium,color=Color.White.copy(.94f),maxLines=if(compact) 3 else 5,overflow=TextOverflow.Ellipsis)
                             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                                 Button({open(show.id)},shape=MaterialTheme.shapes.small,colors=ButtonDefaults.buttonColors(Color.White,Color.Black),
                                     contentPadding=PaddingValues(horizontal=13.dp)) {

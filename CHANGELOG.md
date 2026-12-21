@@ -28,3 +28,8 @@ Filename-first search, calendar seasons, per-folder auto-scrape, manual confirma
 - Home and Series show a swipeable local collection with focused artwork, title logos when available, year, genre, overview and episode list. Switch titles by touch, mouse or directional focus.
 - Keep the show even when a season or episode is missing. Look up missing Spanish summaries in English by season. Support manual episode descriptions.
 - Test with a seeded offline emulator catalog and mocked TMDB responses. Live TMDB needs an individual token. Playback remains pending.
+
+# 1.0.0-alpha07
+
+- Extend local series artwork behind the system status area and the Move-i toolbar. Keep navigation controls inside safe insets.
+- Scale title logos with available height and reserve room for episode actions. Exercise a transparent test logo and text-only title on the emulator.

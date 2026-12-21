@@ -94,6 +94,9 @@ with tempfile.TemporaryDirectory() as folder:
         Path(str(dest)+"-wal").write_bytes(app_read(db+"-wal"))
     cx=sqlite3.connect(dest)
     adb("shell","run-as","io.movei","mkdir","-p","files/art")
+    logo=Path(folder)/"logo.png"
+    subprocess.run(["java","-Djava.awt.headless=true","tools/PreviewLogo.java",str(logo)],check=True)
+    app_write("files/art/logo.png",logo.read_bytes())
     for n in [0,1]:
         name=f"art{n}.webp"
         app_write("files/art/"+name,Path("app/src/main/res/drawable-nodpi",name).read_bytes())
@@ -103,7 +106,7 @@ with tempfile.TemporaryDirectory() as folder:
         pic="art1.webp" if water else "art0.webp"
         plot="A diver follows a mysterious call beneath the ice." if water else "When a second moon appears, a stranded crew follows a signal across a silent planet."
         ep={1:("First light","A signal breaks the silence."),2:("The ridge","Vega climbs beyond the last beacon."),10:("Home","The crew faces a final choice.")}.get(n,("Echo","A new path opens."))
-        payload=dict(title=title,tv=True,year=2025,season=season,poster=pic,background=pic,genres="Adventure",summary=plot,
+        payload=dict(title=title,tv=True,year=2025,season=season,poster=pic,logo="" if water else "logo.png",background=pic,genres="Adventure",summary=plot,
                      episodes=[dict(number=n,title=ep[0],summary=ep[1])])
         cx.execute("INSERT OR REPLACE INTO metadata(root,docId,sourcePath,language,manual,payload) VALUES(?,?,?,?,?,?)",(root,doc,path,"en-US",1,json.dumps(payload)))
     cx.commit()
@@ -124,6 +127,9 @@ assert find("(?s).*second moon.*")
 adb("shell","settings","put","system","user_rotation","1")
 time.sleep(4)
 capture("wide")
+assert find("Episodes")
+assert find("(?s).*second moon.*")
+assert find("Files")
 adb("shell","settings","put","system","user_rotation","0")
 time.sleep(4)
 tap("Episodes")
