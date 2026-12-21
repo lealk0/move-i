@@ -13,15 +13,6 @@ data class Candidate(val id:Int,val title:String,val original:String,val year:In
 data class Lookup(val title:String,val tv:Boolean,val season:Int?,val episodes:List<Int>,val year:Int?)
 fun LocalVideo.lookup()=Lookup(title,episodes.isNotEmpty(),season,episodes.split(", ").mapNotNull { it.toIntOrNull() },year)
 
-fun Lookup.uniqueMatch(results:List<Candidate>):Candidate? {
-    if(title.isBlank() || (tv && (season==null || episodes.isEmpty())) || (!tv && year==null)) return null
-    val target=normalize(title)
-    return results.filter {
-        it.tv==tv && (year==null || it.year==year) &&
-            (normalize(it.title)==target || normalize(it.original)==target)
-    }.singleOrNull()
-}
-
 class ProviderFailure(val code:Int):IOException()
 
 interface Provider {
@@ -66,8 +57,7 @@ class Tmdb(
     }
 
     suspend fun automatic(query:Lookup):JSONObject? {
-        if(query.title.isBlank() || query.title.length>200 || '/' in query.title || '\\' in query.title ||
-            (query.tv && query.season==null) || (!query.tv && query.year==null)) return null
+        if(query.title.isBlank() || query.title.length>200 || '/' in query.title || '\\' in query.title) return null
         val results=search(query)
         val type=if(query.tv) "tv" else "movie"
         if(page("search/$type",query.title).optInt("total_pages",1)>1) return null
@@ -93,7 +83,8 @@ class Tmdb(
                     .put("still",picture(ep.value("still_path"),"w300")))
             }
         }
-        return JSONObject().put("title",match.title).put("original",match.original)
+        val localTitle=source.value(if(match.tv) "name" else "title").ifBlank { match.title }
+        return JSONObject().put("title",localTitle).put("original",match.original)
             .put("year",match.year).put("id",match.id).put("tv",match.tv)
             .put("summary",source.value("overview")).put("minutes",source.optInt("runtime"))
             .put("genres",source.rows("genres").joinToString(" · ") { it.value("name") })
@@ -144,5 +135,7 @@ class TmdbNetwork(private val token:String,private val language:String,private v
             ""
         } catch(_:IOException) { "" }
     }
-    fun provider()=Tmdb(::api,::image)
+    fun provider(options:DownloadOptions=DownloadOptions())=Tmdb(::api) { path,size ->
+        if(options.accepts(size)) image(path,size) else ""
+    }
 }

@@ -12,3 +12,7 @@ Open Files / Archivos from the header. Choose a directory through Android's docu
 # 1.0.0-alpha03
 
 Opt-in TMDB searches, encrypted read token, review and manual matching, episode-specific stills, offline metadata and artwork, local home shelf, Room migration 1 → 2. No playback yet.
+
+# 1.0.0-alpha04
+
+Filename-first search, calendar seasons, per-folder auto-scrape, manual confirmation across a series, targeted refresh, artwork selection and protected offline edits. Ambiguous results are kept for review. No video playback in this build.

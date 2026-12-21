@@ -1,6 +1,4 @@
 package io.movei
-
-/** A local hint, never a confirmed provider match. Null season means absolute numbering. */
 data class Hint(val title: String, val year: Int? = null, val season: Int? = null,
                 val episodes: List<Int> = emptyList(), val edition: String? = null)
 
@@ -12,8 +10,8 @@ object Identification {
     private val group = Regex("""^\[[^\]]{1,64}]\s+""")
     private val year = Regex("""\s+(?:\(|\[)?((?:19|20)\d{2})(?:\)|])?$""")
     private val edition = Regex("""(?i)\s+(Director'?s Cut|Extended(?: Cut)?|Theatrical Cut|Edición extendida)$""")
-    private val seasonal = Regex("""(?i)\b(?:(?:s|t|season|temporada)\s*(\d{1,2})\s*-?\s*(?:episode|episodio|cap[ií]tulo|e)\s*|(\d{1,2})x)(\d{1,4})((?:e\d{1,4})*)(?:\s+-\s+.*)?$""")
-    private val folder = Regex("""(?i)(?:season|temporada|s)\s*(\d{1,2})""")
+    private val seasonal = Regex("""(?i)\b(?:(?:s|t|season|temporada)\s*((?:19|20)\d{2}|\d{1,2})\s*-?\s*(?:episode|episodio|cap[ií]tulo|e)\s*|((?:19|20)\d{2}|\d{1,2})x)(\d{1,4})((?:e\d{1,4})*)(?:\s+(?!-?\s*(?:e\d|s\d|\d{1,2}x)).+)?$""")
+    private val folder = Regex("""(?i)(?:season|temporada|s)\s*((?:19|20)\d{2}|\d{1,2})""")
     private val numbered = Regex("""(?i)(?:episode|episodio|cap[ií]tulo|e)?\s*(\d{1,3})(?:\s+-\s+.*)?""")
     private val absolute = Regex("""(?i)^(.+?)\s+-\s+(?:(ova|special|especial)\s+)?(\d{1,4})$""")
     private val language = Regex("""(?i)\s+(latino|multi|castellano)$""")
@@ -34,7 +32,10 @@ object Identification {
             val (season,x,first,tail) = it.destructured
             val name = clean.take(it.range.first).trimEnd(' ','-').ifBlank { fallback }
             val episodes = listOf(first.toInt()) + tail.lowercase().split("e").mapNotNull(String::toIntOrNull)
-            return Hint(group.replace(name,""),season=(season+x).toInt(),episodes=episodes)
+            val seriesName=group.replace(name,"")
+            val date=Regex("""\s+[\[(]((?:19|20)\d{2})[)\]]$""").find(seriesName)
+            return Hint(if(date==null) seriesName else seriesName.take(date.range.first),
+                year=date?.groupValues?.get(1)?.toInt(),season=(season+x).toInt(),episodes=episodes)
         }
         if (folderSeason != null) numbered.matchEntire(clean)?.let {
             return Hint(fallback,season=folderSeason,episodes=listOf(it.groupValues[1].toInt()))

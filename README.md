@@ -24,6 +24,10 @@ On GitHub open Actions → Move-i Android → a successful run → Move-i-debug.
 
 No videos, personal data, service keys or production signing material belong in this repository. Project licensing is pending the owner's decision.
 
+## Alpha 04 · Folder and file scraping
+
+Choose Files → Connect TMDB. Use Scrape library or Scrape beside a folder. Automatic searches require opting in per folder. Tap a file to change the search, match related episodes or edit details and artwork offline. [Controls and privacy](docs/providers.md).
+
 ## Alpha 03 · Optional TMDB integration
 
 Open Files → Connect TMDB. Test and save your API Read Access Token. Tap a file for a manual match or choose Match missing for all authorized folders. See [privacy and provider setup](docs/providers.md). Confirmed matches appear in Your library above the demo collection. Playback is still pending.
@@ -36,6 +40,6 @@ This alpha opens a bilingual fictional collection marked DEMO. Search by genre, 
 
 ## Alpha 02 · Files / Archivos
 
-Tap Files → Add folder, select an Android-accessible subfolder and confirm read access. The separate local index searches titles and paths. Scans walk nested folders on app launch or manual refresh. Unchanged document IDs, sizes, paths and timestamps reuse parsed fields. Failed scans keep previous records. Cancel stops between provider calls. Forget clears only that folder's index and read grant. Local scanning does not edit videos or use the network.
+Tap Files → Add folder, select an Android-accessible subfolder and confirm read access. The separate local index searches titles and paths. Scans walk nested folders on app launch or manual refresh. Unchanged document IDs, sizes, paths and timestamps reuse parsed fields. Failed scans keep previous records. Cancel stops between provider calls. Forget clears only that folder's index and read grant. Scanning never edits videos. Alpha 04 optionally consults TMDB after scans.
 
 Use non-overlapping roots. Selecting both a folder and its child can display duplicates. A supported extension is a candidate, not proof the file is playable. Optional online matching was added in Alpha 03. See [benchmark and limits](docs/recognition.md).

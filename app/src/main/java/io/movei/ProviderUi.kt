@@ -1,6 +1,8 @@
 package io.movei
 
 import androidx.compose.foundation.layout.*
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,6 +28,7 @@ fun ProviderStatus(p:Preferences,online:MetadataModel) {
     val state by online.status.collectAsState()
     val l=p::label
     if(state.busy) {
+        if(state.current.isNotBlank()) Text(state.current,style=MaterialTheme.typography.titleSmall)
         LinearProgressIndicator(Modifier.fillMaxWidth())
         TextButton(onClick=online::cancel) { Text(l("Cancel","Cancelar")) }
     }
@@ -38,6 +41,7 @@ fun ProviderStatus(p:Preferences,online:MetadataModel) {
         2 -> l("No matches. Try another title.","Sin resultados. Prueba otro título.")
         3 -> l("Details saved","Ficha guardada")
         -2 -> l("Canceled","Cancelado")
+        5 -> l("Review the matches below.","Revisa las coincidencias.")
         401,403 -> l("Check your TMDB read token.","Revisa tu token de lectura de TMDB.")
         404 -> l("Title or episode not found.","Título o episodio no encontrado.")
         429 -> l("TMDB request limit reached. Retry later.","Límite de TMDB alcanzado. Reintenta más tarde.")
@@ -61,8 +65,8 @@ fun Credentials(p:Preferences,online:MetadataModel,onClose:()->Unit) {
                 item { Text(l("Integrations · TMDB","Integraciones · TMDB"),style=MaterialTheme.typography.titleLarge) }
                 item { Text(if(state.linked) l("Token saved on this device","Token guardado en este dispositivo")
                     else l("Optional · Disconnected","Opcional · Desconectado"),color=MaterialTheme.colorScheme.secondary) }
-                item { Text(l("Only requested searches send titles, language and episode references. Never paths or videos. Disconnecting keeps downloaded details.",
-                    "Solo las búsquedas que solicites envían títulos, idioma y referencias de episodios. Nunca se envían rutas ni videos. Desconectar conserva las fichas."),style=MaterialTheme.typography.bodySmall) }
+                item { Text(l("Manual searches and enabled folder scans send titles, language and episode references. Never paths or videos. Disconnecting keeps downloaded details.",
+                    "Las consultas manuales y las carpetas con búsqueda automática envían títulos, idioma y referencias de episodios. Nunca se envían rutas ni videos. Desconectar conserva las fichas."),style=MaterialTheme.typography.bodySmall) }
                 item {
                     OutlinedTextField(token,{token=it},label={Text("API Read Access Token")},singleLine=true,
                         keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Password),
@@ -100,16 +104,39 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
     var tv by rememberSaveable { mutableStateOf(file.episodes.isNotEmpty()) }
     var season by rememberSaveable { mutableStateOf(file.season?.toString().orEmpty()) }
     var numbers by rememberSaveable { mutableStateOf(file.episodes) }
-    var edit by rememberSaveable { mutableStateOf(card==null) }
+    var edit by rememberSaveable { mutableStateOf(false) }
+    var local by remember { mutableStateOf(false) }
+    var remove by remember { mutableStateOf(false) }
+    var reuse by rememberSaveable { mutableStateOf(false) }
+    var field by rememberSaveable { mutableStateOf("poster") }
+    val picker=rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if(uri!=null) online.artwork(file,uri,field,p.language)
+    }
+    if(local) {
+        EditDetails(file,card,p,online) {local=false}
+        return
+    }
+    if(remove) {
+        AlertDialog(onDismissRequest={remove=false},title={Text(l("Remove metadata?","¿Eliminar la ficha?"))},
+            text={Text(l("Your video stays on the device. Automatic scanning may match it again.",
+                "Tu video se conservará. El escaneo automático puede volver a identificarlo."))},
+            confirmButton={TextButton({online.unlink(file);close()}) {Text(l("Remove","Eliminar"))}},
+            dismissButton={TextButton({remove=false}) {Text(l("Cancel","Cancelar"))}})
+        return
+    }
     var settings by remember { mutableStateOf(false) }
     val q=Lookup(title.trim(),tv,if(tv) season.toIntOrNull() else null,
         if(tv) numbers.split(',').mapNotNull { it.trim().toIntOrNull() } else emptyList(),file.year)
     val valid=title.isNotBlank() && '/' !in title && '\\' !in title &&
-        (!tv || (q.season!=null && q.season in 0..999 && q.episodes.isNotEmpty() &&
+        (!tv || (q.season!=null && q.season in 0..2099 && q.episodes.isNotEmpty() &&
             q.episodes.size==numbers.split(',').size && q.episodes.all { it in 1..9999 }))
     if(settings) {
         Credentials(p,online) { settings=false }
         return
+    }
+    LaunchedEffect(state.message,state.searched) {
+        if(state.message==5 && state.searched==q) edit=true
+        if(state.message==3) edit=false
     }
     AlertDialog(onDismissRequest=close,confirmButton={TextButton(close) { Text(l("Close","Cerrar")) }},
         text={
@@ -124,7 +151,7 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
                         val minutes=data.optInt("minutes")
                         if(minutes>0) Text("$minutes min",style=MaterialTheme.typography.labelLarge)
                         Text(data.optString("summary"))
-                        if(state.busy || state.message<0 || state.message>=400) ProviderStatus(p,online)
+
                     }
                     val eps=data.getJSONArray("episodes")
                     items(eps.length()) { index ->
@@ -136,13 +163,30 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
                             if(!p.spoilers) Text(ep.optString("summary"),style=MaterialTheme.typography.bodySmall)
                         }
                     }
-                    item {
+                    if(data.optInt("id")>0) item {
                         Text("TMDB · "+data.optInt("id")+" · "+card.item.language,style=MaterialTheme.typography.labelSmall)
-                        TextButton({edit=true}) { Text(l("Change match","Corregir ficha")) }
-                        TextButton({online.unlink(file);close()},enabled=!state.busy) { Text(l("Remove match","Desvincular ficha")) }
+                    }
+                }
+                if(!edit) {
+                    item {
+                        Text(file.path,style=MaterialTheme.typography.bodySmall)
+                        if(state.linked) {
+                            Button({online.scrape(file,p.language)},enabled=!state.busy) {
+                                Text(if((card?.data?.optInt("id") ?: 0)>0) l("Re-scrape","Actualizar ficha") else l("Scrape","Buscar ficha"))
+                            }
+                            TextButton({edit=true},enabled=!state.busy) {Text(l("Manual search","Búsqueda manual"))}
+                        } else Button({settings=true}) { Text(l("Connect TMDB","Conectar TMDB")) }
+                        ProviderStatus(p,online)
+                    }
+                    item {
+                        Column {
+                            TextButton({local=true},enabled=!state.busy) {Text(l("Edit metadata","Editar ficha"))}
+                            TextButton({field="poster";picker.launch("image/*")},enabled=!state.busy) {Text(l("Change poster","Cambiar póster"))}
+                            TextButton({field="background";picker.launch("image/*")},enabled=!state.busy) {Text(l("Change backdrop","Cambiar fondo"))}
+                            if(card!=null) TextButton({remove=true},enabled=!state.busy) {Text(l("Remove metadata","Eliminar ficha"))}
+                        }
                     }
                 } else {
-                    item { Text(file.path,style=MaterialTheme.typography.bodySmall) }
                     if(!state.linked) item {
                         Button({settings=true}) { Text(l("Connect TMDB","Conectar TMDB")) }
                     } else {
@@ -153,17 +197,19 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
                                 FilterChip(tv,{tv=true},{Text(l("Series","Serie"))})
                             }
                             if(tv) {
-                                OutlinedTextField(season,{season=it.take(3)},singleLine=true,label={Text(l("Season","Temporada"))})
+                                OutlinedTextField(season,{season=it.take(4)},singleLine=true,label={Text(l("Season","Temporada"))})
                                 OutlinedTextField(numbers,{numbers=it.take(50)},singleLine=true,label={Text(l("Episodes (1,2)","Episodios (1,2)"))})
                             }
-                            Button({online.search(q,p.language)},enabled=valid && !state.busy) { Text(l("Search TMDB","Buscar en TMDB")) }
+                            if(tv && file.episodes.isNotBlank()) Option(l("Use for missing episodes of this title in this folder","Aplicar a episodios pendientes del mismo título y carpeta"),reuse) {reuse=it}
+                            Button({online.search(q,p.language)},enabled=title.isNotBlank() && '/' !in title && '\\' !in title && !state.busy) { Text(l("Search TMDB","Buscar en TMDB")) }
+                            if(tv && !valid) Text(l("Confirm season and episode numbers to save.","Indica temporada y episodios para guardar."))
                             ProviderStatus(p,online)
                         }
-                        if(state.searched==q) items(state.matches) { hit ->
+                        if(state.searched?.title==q.title && state.searched?.tv==q.tv) items(state.matches) { hit ->
                             Column {
                                 Text(listOfNotNull(hit.title,hit.year).joinToString(" · "),style=MaterialTheme.typography.titleMedium)
                                 Text(hit.overview,maxLines=3,style=MaterialTheme.typography.bodySmall)
-                                TextButton({online.confirm(file,q,hit,p.language);edit=false},enabled=!state.busy) {
+                                TextButton({online.confirm(file,q,hit,p.language,reuse && tv);edit=false},enabled=valid && !state.busy) {
                                     Text(l("Use this match","Usar esta ficha")+" · "+hit.id)
                                 }
                             }

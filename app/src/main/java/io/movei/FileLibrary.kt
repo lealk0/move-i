@@ -28,6 +28,8 @@ fun FileLibrary(model:LibraryModel,p:Preferences) {
     var settings by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<LocalVideo?>(null) }
     var onlyMissing by rememberSaveable { mutableStateOf(false) }
+    var scope by remember { mutableStateOf<Root?>(null) }
+    val enabled by online.automatic.collectAsState()
     var consent by remember { mutableStateOf(false) }
     val color=MaterialTheme.colorScheme
     val type=MaterialTheme.typography
@@ -37,17 +39,12 @@ fun FileLibrary(model:LibraryModel,p:Preferences) {
         val q=normalize(query)
         videos.filter { f ->
             val card=cards[f.key]?.takeIf { it.item.sourcePath==f.path }
-            (!onlyMissing || card==null) && (q.isBlank() || q in normalize(f.title+" "+f.path+" "+card?.title.orEmpty()))
+            (!onlyMissing || card==null || card.data.optInt("id")==0) && (q.isBlank() || q in normalize(f.title+" "+f.path+" "+card?.title.orEmpty()))
         }
     }
     if(settings) Credentials(p,online) { settings=false }
     selected?.let { f -> MatchDialog(f,cards[f.key]?.takeIf { it.item.sourcePath==f.path },p,online) {selected=null} }
-    if(consent) AlertDialog(onDismissRequest={consent=false},
-        title={Text(label("Search missing details?","¿Buscar fichas pendientes?"))},
-        text={Text(label("Send recognized titles for all available folders to TMDB in English. Existing matches are skipped.",
-            "Enviar a TMDB los títulos detectados en todas las carpetas disponibles para buscar fichas en español. Se omitirán las fichas existentes."))},
-        confirmButton={TextButton({consent=false;online.missing(videos,p.language)}) {Text(label("Search","Buscar"))}},
-        dismissButton={TextButton({consent=false}) {Text(label("Cancel","Cancelar"))}})
+    if(consent) ScrapePanel(p,online,videos,scope) { consent=false }
     LazyColumn(Modifier.fillMaxSize(),contentPadding=PaddingValues(Cinema.current.edge.dp),
         verticalArrangement=Arrangement.spacedBy(Cinema.current.gap.dp)) {
         item {
@@ -74,8 +71,8 @@ fun FileLibrary(model:LibraryModel,p:Preferences) {
         item {
             Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                 TextButton({settings=true}) {Text(if(network.linked) "TMDB" else label("Connect TMDB","Conectar TMDB"))}
-                if(network.linked && videos.isNotEmpty()) TextButton({consent=true},enabled=!status.busy && !network.busy) {
-                    Text(label("Match missing","Buscar pendientes"))
+                if(network.linked && videos.isNotEmpty()) TextButton({scope=null;consent=true},enabled=!status.busy && !network.busy) {
+                    Text(label("Scrape library","Buscar fichas"))
                 }
             }
             if(network.linked) ProviderStatus(p,online)
@@ -86,6 +83,14 @@ fun FileLibrary(model:LibraryModel,p:Preferences) {
                 Column(Modifier.weight(1f)) {
                     Text(root.name,style=type.titleMedium)
                     if(!root.available && !status.busy) Text(label("Unavailable","No disponible"),color=color.error)
+                }
+                if(network.linked) {
+                    if(root.uri in enabled) TextButton({online.setAuto(root.uri,false)},enabled=!network.busy) {
+                        Text(label("Stop auto","Quitar auto"))
+                    }
+                    TextButton({scope=root;consent=true},enabled=!network.busy && !status.busy) {
+                        Text(label("Scrape","Buscar"))
+                    }
                 }
                 TextButton({remove=root},enabled=!status.busy && !network.busy) { Text(label("Forget","Olvidar")) }
             }
@@ -101,7 +106,10 @@ fun FileLibrary(model:LibraryModel,p:Preferences) {
                 horizontalArrangement=Arrangement.spacedBy(10.dp)) {
             if(card!=null) Artwork(online,card.data.optString("poster"),Modifier.width(66.dp).height(99.dp))
             Column {
-                val info=listOfNotNull(file.year?.toString(),file.edition,
+                val info=if(card!=null && card.data.optInt("id")>0) listOfNotNull(
+                    card.data.optInt("year").takeIf { it>0 }?.toString(),
+                    if(card.series) "S"+card.data.optInt("season")+" · E"+card.data.numbers().joinToString(", ") else null,
+                    file.edition).joinToString(" · ") else listOfNotNull(file.year?.toString(),file.edition,
                     file.season?.let { label("Season $it","Temporada $it") },
                     file.episodes.takeIf { it.isNotEmpty() }?.let { "Ep. $it" }).joinToString("  ·  ")
                 Text(card?.title ?: file.title.ifBlank { label("Review","Revisar") },style=type.titleMedium)

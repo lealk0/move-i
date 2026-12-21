@@ -2,13 +2,16 @@ package io.movei
 
 import android.app.Application
 import java.io.File
+import android.graphics.BitmapFactory
+import android.net.Uri
+import java.util.UUID
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
 
 data class OnlineState(val linked:Boolean=false,val busy:Boolean=false,val message:Int=0,
                        val done:Int=0,val saved:Int=0,val review:Int=0,val matches:List<Candidate> = emptyList(),
-                       val searched:Lookup?=null)
+                       val searched:Lookup?=null,val current:String="")
 
 data class Card(val item:Metadata,val data:JSONObject) {
     val series get()=data.optBoolean("tv")
@@ -18,6 +21,14 @@ data class Card(val item:Metadata,val data:JSONObject) {
 val LocalVideo.key get()=root to docId
 
 class MetadataModel(app:Application,private val dao:LibraryDao,private val scope:CoroutineScope) {
+    private val resolver=app.contentResolver
+    private val prefs=app.getSharedPreferences("scraping",0)
+    private val active=MutableStateFlow(prefs.getStringSet("auto",emptySet()).orEmpty().toSet())
+    val automatic=active.asStateFlow()
+    fun setAuto(uri:String,on:Boolean) {
+        active.update { if(on) it+uri else it-uri }
+        prefs.edit().putStringSet("auto",active.value).apply()
+    }
     private val vault=TokenStore(app)
     val art=File(app.filesDir,"art")
     private val state=MutableStateFlow(OnlineState(vault.configured()))
@@ -39,41 +50,134 @@ class MetadataModel(app:Application,private val dao:LibraryDao,private val scope
         }
     }
     fun cancel() { job?.cancel() }
-    fun disconnect()=runTask { vault.clear() }
+    fun disconnect()=runTask {
+        active.value=emptySet()
+        prefs.edit().remove("auto").apply()
+        vault.clear()
+    }
     fun connect(token:String,lang:String)=runTask {
         val value=token.trim().ifEmpty { vault.read() }
         TmdbNetwork(value,lang,art).provider().test()
         if(token.isNotBlank()) vault.save(value)
         state.update { it.copy(message=1) }
     }
-    private fun provider(lang:String)=TmdbNetwork(vault.read(),lang,art).provider()
+    private fun provider(lang:String,options:DownloadOptions=DownloadOptions())=TmdbNetwork(vault.read(),lang,art).provider(options)
     fun search(q:Lookup,lang:String)=runTask {
-        val found=provider(lang).search(q)
+        val found=q.ranked(provider(lang).search(q))
         state.update { it.copy(matches=found,searched=q,message=if(found.isEmpty()) 2 else 0) }
     }
-    fun confirm(file:LocalVideo,q:Lookup,choice:Candidate,lang:String)=runTask {
-        val details=provider(lang).details(q,choice)
-        dao.put(Metadata(file.root,file.docId,file.path,lang,true,details.toString()))
+    private suspend fun prior(file:LocalVideo)=dao.item(file.root,file.docId)?.takeIf { it.sourcePath==file.path }
+        ?.let { JSONObject(it.payload) }
+
+    private suspend fun store(file:LocalVideo,lang:String,manual:Boolean,data:JSONObject) {
+        currentCoroutineContext().ensureActive()
+        dao.put(Metadata(file.root,file.docId,file.path,lang,manual,data.toString()))
+    }
+    fun confirm(file:LocalVideo,q:Lookup,choice:Candidate,lang:String,applySeries:Boolean)=runTask {
+        val api=provider(lang)
+        val details=api.details(q,choice).keepEdits(prior(file))
+        details.put("reuseSeries",applySeries && choice.tv)
+        store(file,lang,true,details)
+        if(applySeries && choice.tv) {
+            val siblings=dao.prior(file.root).filter { it.key!=file.key && it.episodes.isNotBlank() && it.seriesKey()==file.seriesKey() }
+            batch(siblings,lang,api)
+        } else state.update { it.copy(message=3) }
+    }
+
+    fun scrape(file:LocalVideo,lang:String)=runTask {
+        val old=prior(file)
+        val hit=old?.linkedCandidate()
+        val api=provider(lang)
+        val query=file.lookup()
+        val details=if(hit!=null) {
+            val q=query.copy(tv=hit.tv,season=if(hit.tv) old.optInt("season") else null,episodes=old.numbers())
+            api.details(q,hit)
+        } else try { api.automatic(query) } catch(e:ProviderFailure) {
+            if(e.code!=404) throw e
+            null
+        }
+        if(details==null) {
+            val results=query.ranked(api.search(query))
+            state.update { it.copy(matches=results,searched=query,message=if(results.isEmpty()) 2 else 5) }
+        } else {
+            store(file,lang,dao.item(file.root,file.docId)?.manual==true,details.keepEdits(old))
+            state.update { it.copy(message=3) }
+        }
+    }
+
+    private fun local(file:LocalVideo):JSONObject {
+        val episodes=org.json.JSONArray()
+        for(n in file.lookup().episodes) episodes.put(JSONObject().put("number",n))
+        return JSONObject().put("title",file.title).put("year",file.year).put("tv",file.episodes.isNotBlank())
+            .put("season",file.season).put("episodes",episodes)
+    }
+    fun edit(file:LocalVideo,title:String,summary:String,lang:String)=runTask {
+        val data=prior(file) ?: local(file)
+        if(title!=data.optString("title") || data.optInt("id")==0) data.protect("title",title)
+        if(summary!=data.optString("summary")) data.protect("summary",summary)
+        store(file,lang,true,data)
+        state.update { it.copy(message=3) }
+    }
+    fun artwork(file:LocalVideo,uri:Uri,field:String,lang:String)=runTask {
+        require(field=="poster" || field=="background")
+        require(uri.scheme=="content")
+        val options=BitmapFactory.Options().apply { inJustDecodeBounds=true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) }
+        require(options.outWidth in 1..16000 && options.outHeight in 1..16000)
+        options.inJustDecodeBounds=false
+        options.inSampleSize=1
+        while(maxOf(options.outWidth,options.outHeight)/options.inSampleSize>1600) options.inSampleSize*=2
+        val image=requireNotNull(resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it,null,options) })
+        art.mkdirs()
+        val target=File(art,"custom-"+UUID.randomUUID()+".jpg")
+        try { target.outputStream().use { check(image.compress(android.graphics.Bitmap.CompressFormat.JPEG,90,it)) } }
+        finally { image.recycle() }
+        val data=prior(file) ?: local(file)
+        data.protect(field,target.name)
+        store(file,lang,true,data)
         state.update { it.copy(message=3) }
     }
     fun unlink(file:LocalVideo)=runTask { dao.unlink(file.root,file.docId) }
 
-    /** Only explicit user action starts a batch. Never replace an existing link. */
-    fun missing(files:List<LocalVideo>,lang:String)=runTask {
-        val api=provider(lang)
-        val existing=dao.existing().mapTo(hashSetOf()) { it.root to it.docId }
+    fun missing(files:List<LocalVideo>,lang:String,options:DownloadOptions=DownloadOptions(),refresh:Boolean=false)=
+        runTask { batch(files,lang,provider(lang,options),refresh) }
+
+    private suspend fun batch(files:List<LocalVideo>,lang:String,api:Tmdb,refresh:Boolean=false) {
+        val stored=dao.existing().associateBy { it.root to it.docId }
         val available=dao.all().filter { it.available }.map { it.uri }.toSet()
+        val choices=mutableMapOf<SeriesKey,MutableMap<Int,Candidate>>()
+        for(meta in stored.values.filter { it.manual }) {
+            val data=JSONObject(meta.payload)
+            val hit=data.linkedCandidate() ?: continue
+            if(!hit.tv || !data.optBoolean("reuseSeries")) continue
+            val anchor=dao.video(meta.root,meta.docId)?.takeIf { it.path==meta.sourcePath } ?: continue
+            choices.getOrPut(anchor.seriesKey()) { mutableMapOf() }[hit.id]=hit
+        }
         for(file in files) {
             currentCoroutineContext().ensureActive()
-            if(!file.present || file.root !in available || file.key in existing) continue
-            val data=try { api.automatic(file.lookup()) } catch(e:ProviderFailure) {
+            if(!file.present || file.root !in available) continue
+            val record=stored[file.key]?.takeIf { it.sourcePath==file.path }
+            val old=record?.let { JSONObject(it.payload) }
+            val pinned=old?.linkedCandidate()
+            if(pinned!=null && !refresh) continue
+            val q=file.lookup()
+            val remembered=if(q.tv) choices[file.seriesKey()] else null
+            state.update { it.copy(current=file.title) }
+            val data=try {
+                when {
+                    pinned!=null -> api.details(q.copy(tv=pinned.tv,season=if(pinned.tv) old.optInt("season") else null,episodes=old.numbers()),pinned)
+                    remembered!=null && (remembered.size!=1 || q.season==null) -> null
+                    remembered!=null -> api.details(q,remembered.values.single())
+                    else -> api.automatic(q)
+                }
+            } catch(e:ProviderFailure) {
                 if(e.code!=404) throw e
                 null
             }
-            if(data!=null) dao.put(Metadata(file.root,file.docId,file.path,lang,false,data.toString()))
+            if(data!=null) store(file,lang,record?.manual==true,data.keepEdits(old))
             state.update { it.copy(done=it.done+1,saved=it.saved+(if(data!=null) 1 else 0),
                 review=it.review+(if(data==null) 1 else 0)) }
         }
-        state.update { it.copy(message=4) }
+        state.update { it.copy(message=4,current="") }
     }
 }

@@ -25,6 +25,8 @@ data class Metadata(val root:String,val docId:String,val sourcePath:String,val l
 
 @Dao
 abstract class LibraryDao {
+    @Query("SELECT * FROM metadata WHERE root=:root AND docId=:id") abstract suspend fun item(root:String,id:String):Metadata?
+    @Query("SELECT * FROM videos WHERE root=:root AND docId=:id") abstract suspend fun video(root:String,id:String):LocalVideo?
     @Query("SELECT * FROM metadata") abstract fun metadata():Flow<List<Metadata>>
     @Query("SELECT * FROM metadata") abstract suspend fun existing():List<Metadata>
     @Upsert abstract suspend fun put(item:Metadata)

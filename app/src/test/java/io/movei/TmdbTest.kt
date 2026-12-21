@@ -12,7 +12,7 @@ class TmdbTest {
     @Test fun requiresUniqueResultAndDate() {
         assertEquals(hit,film.uniqueMatch(listOf(hit)))
         assertNull(film.uniqueMatch(listOf(hit,hit.copy(id=2))))
-        assertNull(film.copy(year=null).uniqueMatch(listOf(hit)))
+        assertEquals(hit,film.copy(year=null).uniqueMatch(listOf(hit)))
         assertNull(film.uniqueMatch(listOf(hit.copy(year=2019))))
         assertNull(show.copy(season=null).uniqueMatch(listOf(hit.copy(tv=true,title="Orion"))))
     }
@@ -37,10 +37,8 @@ class TmdbTest {
         val error=runCatching { service.automatic(show.copy(episodes=listOf(7))) }.exceptionOrNull()
         assertEquals(404,(error as ProviderFailure).code)
     }
-    @Test fun avoidSendingUncertainOrPathQueries()=runBlocking {
+    @Test fun avoidSendingPathQueries()=runBlocking {
         val service=Tmdb({_,_-> error("Unexpected request")},{_,_->""})
-        assertNull(service.automatic(film.copy(year=null)))
-        assertNull(service.automatic(show.copy(season=null)))
         assertNull(service.automatic(film.copy(title="/private/name")))
     }
     @Test fun credentialsAndRateFailures()=runBlocking {

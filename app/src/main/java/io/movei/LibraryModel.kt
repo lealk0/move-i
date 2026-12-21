@@ -40,6 +40,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
             try {
                 if(remove!=null) {
                     storage.dao.forget(remove.uri)
+                    online.setAuto(remove.uri,false)
                     try {
                         resolver.releasePersistableUriPermission(Uri.parse(remove.uri),Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     } catch (_:SecurityException) { /* Already revoked */ }
@@ -65,13 +66,17 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
                         storage.dao.save(root.copy(available=false))
                     }
                 }
+                val enabled=online.automatic.value
+                if(enabled.isNotEmpty() && online.status.value.linked) {
+                    val targets=enabled.flatMap { storage.dao.prior(it) }
+                    if(targets.isNotEmpty()) withContext(Dispatchers.Main) { online.missing(targets,state.value.label("en-US","es-ES")) }
+                }
             } catch(e:CancellationException) { throw e }
             catch(_:Exception) { errors++ }
             finally { scan.value=ScanState(false,total,errors) }
         }
     }
     fun cancelScan() { task?.cancel() }
-    init { refresh() }
     private val disk = app.getSharedPreferences("classic",0)
     private val state = MutableStateFlow(Preferences(
         disk.getBoolean("es", Locale.getDefault().language == "es"),
@@ -80,6 +85,7 @@ class LibraryModel(app: Application) : AndroidViewModel(app) {
         disk.getStringSet("watched",emptySet()).orEmpty()
     ))
     val preferences = state.asStateFlow()
+    init { refresh() }
     fun change(p: Preferences) {
         state.value = p
         disk.edit().putBoolean("es",p.spanish).putBoolean("banner",p.banner)

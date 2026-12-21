@@ -231,8 +231,8 @@ private fun Settings(p: Preferences,change: (Preferences)->Unit,online:MetadataM
         ToggleRow(p.label("Featured banner","Portada destacada"),p.banner) {change(p.copy(banner=!p.banner))}
         ToggleRow(p.label("Large posters","Pósteres grandes"),p.large) {change(p.copy(large=!p.large))}
         ToggleRow(p.label("Hide spoilers for unseen episodes","Ocultar detalles de episodios pendientes"),p.spoilers) {change(p.copy(spoilers=!p.spoilers))}
-        Text(p.label("Move-i 1.0.0-alpha03 • Local library\nFictional titles and original illustrations. Your list and watched status stay on this device.",
-            "Move-i 1.0.0-alpha03 • Biblioteca local\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
+        Text(p.label("Move-i 1.0.0-alpha04 • Local library\nFictional titles and original illustrations. Your list and watched status stay on this device.",
+            "Move-i 1.0.0-alpha04 • Biblioteca local\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
             Modifier.padding(edge),color=palette.onSurfaceVariant,style=type.bodyMedium)
     }
 }
