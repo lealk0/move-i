@@ -33,3 +33,9 @@ Filename-first search, calendar seasons, per-folder auto-scrape, manual confirma
 
 - Extend local series artwork behind the system status area and the Move-i toolbar. Keep navigation controls inside safe insets.
 - Scale title logos with available height and reserve room for episode actions. Exercise a transparent test logo and text-only title on the emulator.
+
+# 1.0.0-alpha08
+
+- Highlight episodes, saving and an expandable overview on local shows. Open the overview for artwork management and TMDB. Keep horizontal and vertical browsing positions when returning.
+- Use the local catalog across Movies, Series, My list and Search after indexing. Search includes episode titles, year and genre. Save series and films on the device.
+- Refresh panel spacing, artwork contrast, title pagination and navigation. Playback and automatic watch progress remain pending.

@@ -28,7 +28,10 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.core.animateDpAsState
 import kotlinx.coroutines.launch
 import coil.compose.AsyncImage
 import java.io.File
@@ -52,6 +55,7 @@ private fun Modifier.select(action: () -> Unit): Modifier {
 @Composable
 fun Library(model: LibraryModel) {
     val prefs by model.preferences.collectAsState()
+    val screens=rememberSaveableStateHolder()
     Shell(prefs.spanish) { page ->
         var selected by rememberSaveable(page) { mutableIntStateOf(-1) }
         var query by rememberSaveable { mutableStateOf("") }
@@ -60,6 +64,15 @@ fun Library(model: LibraryModel) {
         val files by model.videos.collectAsState(emptyList())
         val cards by model.online.cards.collectAsState()
         val shows=remember(files,cards) { groupShows(files,cards) }
+        val movies=remember(files,cards) {
+            files.mapNotNull { file ->
+                val card=cards[file.key]?.takeIf { it.item.sourcePath==file.path }
+                if(card?.series ?: file.episodes.isNotEmpty()) null else LocalMovie(file,card)
+            }
+        }
+        var movieId by rememberSaveable { mutableStateOf<String?>(null) }
+        val movie=movies.firstOrNull { it.id==movieId }
+        if(movie!=null) MovieSheet(movie,model,prefs) { movieId=null }
         var chosen by rememberSaveable(page) { mutableStateOf<String?>(null) }
         val current=shows.firstOrNull { it.id==chosen }
         val preview=selected == -1 && current==null && shows.isNotEmpty() && (page==Page.Home || page==Page.Shows)
@@ -77,7 +90,13 @@ fun Library(model: LibraryModel) {
                             BackHandler(selected == -1) { chosen=null }
                             ShowDetails(model,prefs,current) { chosen=null }
                         }
-                        preview -> SeriesBrowser(model,prefs,shows,page==Page.Home,header) { chosen=it }
+                        preview -> screens.SaveableStateProvider(page.name) {
+                            SeriesBrowser(model,prefs,shows,if(page==Page.Home) movies else emptyList(),header,
+                                {movieId=it},{chosen=it})
+                        }
+                        files.isNotEmpty() -> screens.SaveableStateProvider(page.name+"Grid") {
+                            Collection(model,prefs,page,shows,movies,query,{query=it},{chosen=it},{movieId=it})
+                        }
                         else -> Browse(model,page,prefs,query,{ query = it },{ selected = it },model::change)
                     }
                     else -> Details(Demo.titles.first { it.id == id },prefs,model::change)
@@ -95,7 +114,9 @@ fun Library(model: LibraryModel) {
                 Spacer(Modifier.weight(1f))
                 if (selected != -3) {
                     if(files.isEmpty()) Text("DEMO",style=type.labelSmall,color=palette.secondary,letterSpacing=2.sp)
-                    TextButton({ selected = -3 }) { Text(prefs.label("Files","Archivos"),color=if(preview) Color.White else palette.secondary) }
+                    if(preview) IconButton({ selected = -3 }) {
+                        Icon(painterResource(R.drawable.folder_outline),prefs.label("Files","Archivos"),tint=Color.White)
+                    } else TextButton({ selected = -3 }) { Text(prefs.label("Files","Archivos"),color=palette.secondary) }
                 }
                 if (selected != -2) IconButton({ selected = -2 }) {
                     Icon(Icons.Default.Settings,prefs.label("Settings","Ajustes"))
@@ -113,7 +134,7 @@ private fun Browse(model:LibraryModel,page: Page, p: Preferences, query: String,
     val saved = titles.filter { it.id.toString() in p.saved }
     if (page == Page.Home) {
         LazyColumn(contentPadding=PaddingValues(bottom=edge),verticalArrangement=Arrangement.spacedBy(edge)) {
-            item { MovieShelf(model,p) }
+
             if (p.banner) item { Hero(titles.first(),p,change,open) }
             listOf(Page.Saved to saved,Page.Movies to movies,Page.Shows to shows).forEach { (section,set) ->
                 if (set.isNotEmpty()) item {
@@ -266,36 +287,6 @@ private fun Settings(p: Preferences,change: (Preferences)->Unit,online:MetadataM
     }
 }
 
-@Composable
-private fun MovieShelf(model:LibraryModel,p:Preferences) {
-    val files by model.videos.collectAsState(emptyList())
-    val cards by model.online.cards.collectAsState()
-    val mapped=remember(files,cards) {
-        files.mapNotNull { file -> cards[file.key]?.takeIf { it.item.sourcePath==file.path && !it.series }?.let { file to it } }
-    }
-    if(mapped.isEmpty()) return
-    var choice by remember { mutableStateOf<LocalVideo?>(null) }
-    choice?.let { f -> MatchDialog(f,cards[f.key],p,model.online) { choice=null } }
-    Column {
-        Text(p.label("Your library","Tu biblioteca"),Modifier.padding(horizontal=edge),style=type.titleLarge)
-        LazyRow(contentPadding=PaddingValues(horizontal=edge,vertical=gap),horizontalArrangement=Arrangement.spacedBy(gap)) {
-
-            items(mapped) { (file,card) ->
-                Column(Modifier.width(p.size()).select { choice=file }) {
-                    val poster=card.data.optString("poster")
-                    Box(Modifier.fillMaxWidth().aspectRatio(Cinema.current.ratio).background(palette.surfaceVariant),
-                        contentAlignment=Alignment.Center) {
-                        if(poster.isBlank()) Text(card.title) else Artwork(model.online,poster,Modifier.fillMaxSize())
-                    }
-                    Text(card.title,maxLines=1,overflow=TextOverflow.Ellipsis,style=type.titleSmall)
-
-                }
-            }
-        }
-
-    }
-}
-
 private data class Chapter(val file:LocalVideo,val season:Int?,val number:Int,val part:Int,
                            val title:String,val summary:String,val minutes:Int,val card:Card?)
 private data class LocalShow(val id:String,val name:String,val episodes:List<Chapter>,val cover:Card?)
@@ -352,6 +343,7 @@ private fun ShowDetails(model:LibraryModel,p:Preferences,show:LocalShow,back:()-
         Row(Modifier.fillMaxWidth().padding(horizontal=gap),verticalAlignment=Alignment.CenterVertically) {
             IconButton(back) { Icon(Icons.AutoMirrored.Filled.ArrowBack,l("Back","Volver")) }
             Text(show.name,Modifier.weight(1f),style=type.titleLarge,fontWeight=FontWeight.Bold,maxLines=2)
+            ListButton(model,p,show.id)
             TextButton({ editing=first },enabled=!state.busy && !scan.busy) {Text(l("Details","Ficha"))}
         }
         LazyRow(contentPadding=PaddingValues(horizontal=edge),horizontalArrangement=Arrangement.spacedBy(gap)) {
@@ -418,38 +410,38 @@ private fun ShowArt(model:LibraryModel,p:Preferences,show:LocalShow,modifier:Mod
 }
 
 @Composable
-private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>,home:Boolean,header:Dp,open:(String)->Unit) {
+private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>,movies:List<LocalMovie>,header:Dp,film:(String)->Unit,open:(String)->Unit) {
     val pager=rememberPagerState(pageCount={shows.size})
     val index=pager.currentPage.coerceIn(shows.indices)
     val current=shows[index]
     val rail=rememberLazyListState()
     val scope=rememberCoroutineScope()
     val state by model.online.status.collectAsState()
-    var settings by remember { mutableStateOf(false) }
+    var info by rememberSaveable { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<LocalVideo?>(null) }
-    var fetching by remember { mutableStateOf<String?>(null) }
     val cards by model.online.cards.collectAsState()
     val l=p::label
-    if(settings) Credentials(p,model.online) {settings=false}
+    info?.let { id -> shows.firstOrNull { it.id==id } }?.let { show ->
+        Overview(model,p,show,{info=null},{info=null;open(show.id)},{
+            info=null
+            editing=(show.episodes.firstOrNull { (it.card?.data?.optInt("id") ?: 0)>0 } ?: show.episodes.first()).file
+        })
+    }
     editing?.let { f -> MatchDialog(f,cards[f.key],p,model.online) {editing=null} }
     LaunchedEffect(index) {
         if(rail.layoutInfo.visibleItemsInfo.none { it.index==index }) rail.scrollToItem(index)
     }
-    LaunchedEffect(state.busy,state.message,fetching) {
-        if(!state.busy && fetching!=null && state.message!=0) {
-            if(state.message==5 || state.message==2) editing=shows.find { it.id==fetching }?.episodes?.first()?.file
-            if(state.message in 1..4 && state.message!=2) fetching=null
-        }
-    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide=maxWidth>maxHeight
-        val heroHeight=if(wide) (maxHeight-if(shows.size>1) 64.dp else 0.dp).coerceAtLeast(header+226.dp)
-            else ((maxHeight-header)*.70f).coerceIn(360.dp,580.dp)+header
+        val heroHeight=if(wide) (maxHeight-if(shows.size>1) 70.dp else 0.dp).coerceAtLeast(header+226.dp)
+            else ((maxHeight-header)*.66f).coerceIn(335.dp,550.dp)+header
         val available=heroHeight-header
         val compact=available<335.dp
         val logoHeight=if(wide) (available*.39f).coerceIn(80.dp,184.dp)
             else (available*.32f).coerceIn(104.dp,156.dp)
-        LazyColumn(Modifier.fillMaxSize()) {
+        val scroll=rememberLazyListState()
+        val cardWidth=if(wide) 134.dp else if(p.large) 136.dp else ((maxWidth-edge*2-24.dp)/3.12f).coerceIn(98.dp,138.dp)
+        LazyColumn(Modifier.fillMaxSize(),state=scroll) {
             item {
                 HorizontalPager(pager,Modifier.fillMaxWidth().height(heroHeight),key={shows[it].id}) { page ->
                     val show=shows[page]
@@ -460,56 +452,56 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                     val year=data?.optInt("year")?.takeIf { it>0 } ?: anchor.file.year
                     val count=show.episodes.size
                     val overview=data?.optString("summary").orEmpty()
-                    Box(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().graphicsLayer {
+                        val shift=kotlin.math.abs(pager.currentPage-page+pager.currentPageOffsetFraction)
+                        alpha=1f-.34f*shift.coerceIn(0f,1f)
+                    }) {
                         ShowArt(model,p,show,Modifier.fillMaxSize())
                         Box(Modifier.fillMaxSize().background(if(wide) Brush.horizontalGradient(
-                            0f to Color.Black.copy(.88f),.34f to Color.Black.copy(.72f),.78f to Color.Transparent)
-                            else Brush.verticalGradient(0f to Color.Transparent,.38f to Color.Black.copy(.45f),.85f to Color.Black)))
+                            0f to Color.Black.copy(.92f),.32f to Color.Black.copy(.73f),.76f to Color.Transparent)
+                            else Brush.verticalGradient(0f to Color.Transparent,.30f to Color.Transparent,.63f to Color.Black.copy(.74f),.97f to Color.Black)))
                         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.65f to Color.Transparent,1f to Color.Black.copy(.85f))))
                         Column(Modifier.align(if(wide) Alignment.CenterStart else Alignment.BottomStart)
-                            .fillMaxWidth(if(wide) .62f else 1f).padding(top=header)
+                            .widthIn(min=316.dp).fillMaxWidth(if(wide) .59f else 1f).padding(top=header)
                             .padding(horizontal=edge,vertical=if(compact) 5.dp else 12.dp),
                             verticalArrangement=Arrangement.spacedBy(if(compact) 4.dp else 8.dp)) {
-                            if(logo.isBlank() && !compact) Text("S E R I E S    /    "+(page+1)+"   ·   "+shows.size,
-                                style=type.labelMedium,color=palette.secondary,fontWeight=FontWeight.Bold)
                             if(logo.isNotBlank()) AsyncImage(File(model.online.art,logo),show.name,
                                 Modifier.fillMaxWidth(.95f).height(logoHeight),alignment=Alignment.CenterStart,contentScale=ContentScale.Fit)
                             else Text(show.name,fontSize=if(compact) 32.sp else 42.sp,lineHeight=44.sp,
                                 fontWeight=FontWeight.Black,maxLines=if(compact) 1 else 2,overflow=TextOverflow.Ellipsis,color=Color.White)
-                            Text(listOfNotNull(year?.toString(),data?.optString("genres")?.takeIf { it.isNotBlank() },
+                            Text(listOfNotNull(year?.toString(),data?.optString("genres")?.split(" · ")?.take(if(wide) 2 else 1)?.joinToString("  ·  ")?.takeIf { it.isNotBlank() },
                                 "$count "+l(if(count==1) "episode" else "episodes",if(count==1) "episodio" else "episodios")).joinToString("   ·   "),
                                 style=type.labelLarge,maxLines=1,overflow=TextOverflow.Ellipsis,color=Color.White)
-                            Text(overview.ifBlank {
-                                if(state.linked) l("Find the poster and episode descriptions on TMDB.","Busca la portada y las sinopsis en TMDB.")
-                                else l("Connect TMDB for artwork and descriptions, or edit details offline.","Conecta TMDB para obtener portadas y sinopsis o edita la ficha sin conexión.")
-                            },modifier=Modifier.weight(1f,fill=false),style=type.bodyMedium,color=Color.White.copy(.94f),maxLines=if(compact) 3 else 5,overflow=TextOverflow.Ellipsis)
-                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(6.dp)) {
-                                Button({open(show.id)},shape=MaterialTheme.shapes.small,colors=ButtonDefaults.buttonColors(Color.White,Color.Black),
-                                    contentPadding=PaddingValues(horizontal=13.dp)) {
-                                    Icon(Icons.Default.List,null,Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
+                            if(overview.isNotBlank()) Text(overview,Modifier.weight(1f,fill=false).clickable { info=show.id },
+                                style=type.bodyMedium,color=Color.White.copy(.88f),maxLines=if(compact) 2 else 3,overflow=TextOverflow.Ellipsis)
+                            else TextButton({editing=anchor.file},contentPadding=PaddingValues(0.dp)) {
+                                Text(if(state.linked) l("Find details on TMDB","Buscar ficha en TMDB")
+                                    else l("Add artwork and descriptions","Añadir portada y sinopsis"))
+                            }
+                            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
+                                Button({open(show.id)},Modifier.height(48.dp).widthIn(min=136.dp),
+                                    shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.buttonColors(Color.White,Color.Black),
+                                    contentPadding=PaddingValues(horizontal=18.dp)) {
+                                    Icon(Icons.Default.List,null,Modifier.size(21.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text(l("Episodes","Episodios"),fontWeight=FontWeight.Bold)
                                 }
-                                FilledTonalButton({
-                                    if(!state.linked) settings=true else {
-                                        fetching=show.id
-                                        model.online.scrape(anchor.file,p.language)
-                                    }
-                                },enabled=!state.busy,shape=MaterialTheme.shapes.small,contentPadding=PaddingValues(horizontal=11.dp)) {
-                                    if(state.busy) CircularProgressIndicator(Modifier.size(16.dp),strokeWidth=2.dp)
-                                    else if(state.linked) Icon(Icons.Default.Refresh,l("Refresh","Actualizar"),Modifier.size(17.dp))
-                                    Text(if(state.linked) " TMDB" else l("Connect TMDB","Conectar TMDB"),maxLines=1)
+                                ListButton(model,p,show.id)
+                                FilledIconButton({info=show.id},Modifier.size(48.dp),
+                                    colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.White.copy(.16f),contentColor=Color.White)) {
+                                    Icon(Icons.Default.Info,l("Details","Ficha"))
                                 }
-                                IconButton({editing=anchor.file}) { Icon(Icons.Default.Info,l("Details","Ficha"),tint=Color.White) }
                             }
-                            if(fetching==show.id && !state.busy && state.message<0 || fetching==show.id && state.message>=400)
-                                Text(l("Could not update. Open Details to retry.","No se pudo actualizar. Abre Ficha para reintentar."),color=palette.error,style=type.bodySmall)
+                            if(!compact) PositionDots(page,shows.size)
                         }
                     }
                 }
             }
             if(!wide || shows.size>1) item {
-                if(!wide) Text(l("Your library","Tu biblioteca"),Modifier.padding(horizontal=edge,vertical=8.dp),style=type.titleMedium,fontWeight=FontWeight.Bold)
+                if(!wide) Row(Modifier.fillMaxWidth().padding(horizontal=edge,vertical=8.dp),verticalAlignment=Alignment.CenterVertically) {
+                    Text(l("Your library","Tu biblioteca"),Modifier.weight(1f),style=type.titleLarge,fontWeight=FontWeight.Bold)
+                    Text(shows.size.toString(),style=type.labelLarge,color=palette.secondary)
+                }
                 LazyRow(state=rail,contentPadding=PaddingValues(horizontal=edge,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
                     itemsIndexed(shows,key={_,s->s.id}) { i,show ->
                         val interaction=remember { MutableInteractionSource() }
@@ -517,19 +509,121 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                         fun preview() { if(i!=pager.currentPage) scope.launch { pager.animateScrollToPage(i) } }
                         LaunchedEffect(hover) { if(hover) preview() }
                         val selected=show.id==current.id
-                        val shape=MaterialTheme.shapes.small
-                        Box(Modifier.size(if(wide) 136.dp else 106.dp,if(wide) 52.dp else 148.dp)
+                        val shape=RoundedCornerShape(10.dp)
+                        Box(Modifier.size(cardWidth,if(wide) 58.dp else cardWidth*1.5f)
                             .clip(shape).border(2.dp,if(selected) palette.secondary else Color.Transparent,shape)
                             .onFocusChanged { if(it.isFocused) preview() }.hoverable(interaction)
-                            .clickable { if(selected) open(show.id) else preview() }) {
+                            .clickable { if(selected) open(show.id) else { preview(); scope.launch { scroll.animateScrollToItem(0) } } }) {
                             ShowArt(model,p,show,Modifier.fillMaxSize(),poster=!wide)
-                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent,Color.Black.copy(.94f)))))
-                            Text(show.name,Modifier.align(Alignment.BottomStart).padding(8.dp),color=Color.White,style=type.labelLarge,maxLines=2,overflow=TextOverflow.Ellipsis)
+                            PosterLabel(show.name,show.id in p.saved)
                         }
                     }
                 }
             }
-            if(home) item { MovieShelf(model,p) }
+            if(movies.isNotEmpty()) item {
+                Text(l("Movies","Películas"),Modifier.padding(horizontal=edge,vertical=8.dp),style=type.titleMedium,fontWeight=FontWeight.Bold)
+                LazyRow(contentPadding=PaddingValues(horizontal=edge,vertical=6.dp),horizontalArrangement=Arrangement.spacedBy(gap)) {
+                    items(movies,key={it.id}) { movie ->
+                        MoviePoster(model,p,movie,Modifier.width(if(p.large) 138.dp else 106.dp)) { film(movie.id) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Collection(model:LibraryModel,p:Preferences,page:Page,shows:List<LocalShow>,movies:List<LocalMovie>,
+                       query:String,edit:(String)->Unit,open:(String)->Unit,film:(String)->Unit) {
+    val l=p::label
+    val term=if(page==Page.Search) searchKey(query) else ""
+    val results=remember(page,term,shows,p.saved) {
+        shows.filter { show ->
+            page!=Page.Movies && (page!=Page.Saved || show.id in p.saved) &&
+                (term.isBlank() || searchKey(listOf(show.name,show.cover?.data?.optString("genres").orEmpty(),
+                    show.cover?.data?.optString("year") ?: show.episodes.first().file.year?.toString().orEmpty()).joinToString(" ")).contains(term)
+                    || show.episodes.any { searchKey(it.title).contains(term) })
+        }
+    }
+    val films=remember(page,term,movies,p.saved) {
+        movies.filter { m ->
+            page!=Page.Shows && (page!=Page.Saved || m.id in p.saved) &&
+                (term.isBlank() || searchKey(listOf(m.name,m.card?.data?.optString("genres").orEmpty(),
+                    m.card?.data?.optString("year") ?: m.file.year?.toString().orEmpty()).joinToString(" ")).contains(term))
+        }
+    }
+    Column(Modifier.padding(horizontal=edge),verticalArrangement=Arrangement.spacedBy(gap)) {
+        Text(if(page==Page.Home) l("Your library","Tu biblioteca") else l(page.en,page.es),
+            style=type.headlineSmall,fontWeight=FontWeight.Bold)
+        if(page==Page.Search) OutlinedTextField(query,edit,Modifier.fillMaxWidth(),singleLine=true,
+            shape=RoundedCornerShape(16.dp),leadingIcon={ Icon(Icons.Default.Search,null) },
+            placeholder={ Text(l("Title, episode, year or genre","Título, episodio, año o género")) },
+            trailingIcon={ if(query.isNotEmpty()) IconButton({edit("")}) {Icon(Icons.Default.Clear,l("Clear","Borrar"))} })
+        if(results.isEmpty() && films.isEmpty()) Text(when(page) {
+            Page.Saved -> l("Tap + on a series or movie to save it here.","Toca + en una serie o película para guardarla aquí.")
+            Page.Movies -> l("No movies in your folders.","No hay películas en tus carpetas.")
+            Page.Shows -> l("No series in your folders.","No hay series en tus carpetas.")
+            else -> l("No results in your library.","Sin resultados en tu biblioteca.")
+        },color=palette.onSurfaceVariant)
+        val grid=rememberLazyGridState()
+        LaunchedEffect(term) { if(grid.firstVisibleItemIndex>0) grid.scrollToItem(0) }
+        LazyVerticalGrid(GridCells.Adaptive(if(p.large) 144.dp else 100.dp),state=grid,
+            horizontalArrangement=Arrangement.spacedBy(gap),verticalArrangement=Arrangement.spacedBy(gap),
+            contentPadding=PaddingValues(bottom=edge)) {
+            items(results,key={it.id}) { show ->
+                Box(Modifier.fillMaxWidth().aspectRatio(2/3f).select {open(show.id)}) {
+                    ShowArt(model,p,show,Modifier.fillMaxSize(),poster=true)
+                    PosterLabel(show.name,show.id in p.saved)
+                }
+            }
+            items(films,key={it.id}) { m -> MoviePoster(model,p,m,Modifier.fillMaxWidth()) { film(m.id) } }
+        }
+    }
+}
+
+@Composable
+private fun PositionDots(page:Int,total:Int) {
+    if(total<2) return
+    val size=minOf(7,total)
+    val start=(page-size/2).coerceIn(0,total-size)
+    Row(Modifier.padding(vertical=4.dp),horizontalArrangement=Arrangement.spacedBy(5.dp),
+        verticalAlignment=Alignment.CenterVertically) {
+        repeat(size) { i ->
+            val selected=i+start==page
+            val width by animateDpAsState(if(selected) 18.dp else 5.dp,label="Series position")
+            Box(Modifier.size(width,5.dp).background(if(selected) palette.secondary else Color.White.copy(.42f),CircleShape))
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Overview(model:LibraryModel,p:Preferences,show:LocalShow,close:()->Unit,episodes:()->Unit,manage:()->Unit) {
+    val l=p::label
+    val data=show.cover?.data
+    ModalBottomSheet(onDismissRequest=close,sheetState=rememberModalBottomSheetState(skipPartiallyExpanded=true)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(horizontal=edge).padding(bottom=24.dp),
+            verticalArrangement=Arrangement.spacedBy(14.dp)) {
+            Row(horizontalArrangement=Arrangement.spacedBy(16.dp),verticalAlignment=Alignment.CenterVertically) {
+                ShowArt(model,p,show,Modifier.width(96.dp).aspectRatio(2/3f).clip(RoundedCornerShape(10.dp)),poster=true)
+                Column(Modifier.weight(1f),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text(show.name,style=type.headlineSmall,fontWeight=FontWeight.Bold)
+                    val year=data?.optInt("year")?.takeIf { it>0 } ?: show.episodes.first().file.year
+                    val meta=listOfNotNull(year,data?.optString("genres")?.takeIf { it.isNotBlank() }).joinToString("  ·  ")
+                    if(meta.isNotEmpty()) Text(meta,style=type.bodySmall,color=palette.onSurfaceVariant)
+                    Text(l("Episodes","Episodios")+"  ·  "+show.episodes.size,color=palette.secondary,style=type.labelLarge)
+                }
+            }
+            Text(data?.optString("summary").orEmpty().ifBlank {
+                l("Find artwork and descriptions on TMDB or edit them offline.","Busca imágenes y sinopsis en TMDB o edítalas sin conexión.")
+            },style=type.bodyMedium)
+            Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(gap)) {
+                Button(episodes,Modifier.weight(1f),colors=ButtonDefaults.buttonColors(Color.White,Color.Black)) {
+                    Text(l("Episodes","Episodios"))
+                }
+                ListButton(model,p,show.id)
+            }
+            TextButton(manage) {Text(l("Edit details & TMDB","Editar ficha y TMDB"))}
         }
     }
 }

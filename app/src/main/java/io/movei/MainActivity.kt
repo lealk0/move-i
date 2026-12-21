@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.SystemBarStyle
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.List
@@ -20,7 +21,7 @@ class MainActivity : ComponentActivity() {
     private val model by viewModels<LibraryModel>()
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        enableEdgeToEdge()
+        enableEdgeToEdge(statusBarStyle=SystemBarStyle.dark(android.graphics.Color.TRANSPARENT))
         setContent { MoveTheme { Library(model) } }
     }
 }
@@ -46,16 +47,16 @@ fun Shell(spanish: Boolean, content: @Composable (Page) -> Unit) {
                     Page.entries.forEach { p ->
                         NavigationRailItem(page == p, { page = p },
                             { Icon(p.icon, if (spanish) p.es else p.en) },
-                            colors = NavigationRailItemDefaults.colors(indicatorColor = colors.tertiary, selectedIconColor = colors.onSurface))
+                            colors = NavigationRailItemDefaults.colors(indicatorColor = colors.secondary.copy(alpha=.15f), selectedIconColor = colors.secondary))
                     }
                 }
                 Column {
                     Box(Modifier.weight(1f).fillMaxWidth()) { content(page) }
-                    if (!wide) NavigationBar(windowInsets = WindowInsets(0), containerColor = colors.surface) {
+                    if (!wide) NavigationBar(modifier=Modifier.height(68.dp),windowInsets = WindowInsets(0), containerColor = colors.surface) {
                         Page.entries.forEach { p ->
                             NavigationBarItem(page == p, { page = p }, { Icon(p.icon, null) },
                                 label = { Text(if (spanish) p.es else p.en, maxLines = 1) },
-                                colors = NavigationBarItemDefaults.colors(indicatorColor = colors.tertiary, selectedIconColor = colors.onSurface))
+                                colors = NavigationBarItemDefaults.colors(indicatorColor = colors.secondary.copy(alpha=.15f), selectedIconColor = colors.secondary))
                         }
                     }
                 }
