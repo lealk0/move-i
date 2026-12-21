@@ -27,9 +27,9 @@ internal fun ListButton(model:LibraryModel,p:Preferences,id:String) {
     val saved=id in p.saved
     val label=if(saved) p.label("Remove from My list","Quitar de mi lista") else p.label("Add to My list","Añadir a mi lista")
     FilledIconButton({ model.change(p.copy(saved=p.saved.toggle(id))) },modifier=Modifier.size(48.dp),
-        colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(saved) MaterialTheme.colorScheme.primary else Color.White.copy(.16f),
+        colors=IconButtonDefaults.filledIconButtonColors(containerColor=if(saved) MaterialTheme.colorScheme.primary.copy(.76f) else Color.White.copy(.12f),
             contentColor=Color.White)) {
-        Icon(if(saved) Icons.Default.Check else Icons.Default.Add,label)
+        Icon(if(saved) Icons.Default.Check else Icons.Default.Add,label,Modifier.size(21.dp))
     }
 }
 

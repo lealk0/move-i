@@ -1,6 +1,8 @@
 package io.movei
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.*
@@ -34,22 +36,59 @@ private val fonts @Composable get()=MaterialTheme.typography
 private val inset @Composable get()=Cinema.current.edge.dp
 private val corners=RoundedCornerShape(10.dp)
 
+internal fun LocalShow.tileInfo(p:Preferences):String {
+    val n=episodes.size
+    val year=cover?.data?.optInt("year")?.takeIf { it>0 } ?: episodes.firstOrNull()?.file?.year
+    return listOfNotNull(year, p.count(n)).joinToString("  ·  ")
+}
+
+internal fun LocalMovie.tileInfo(p:Preferences):String {
+    val data=card?.data
+    val length=data?.optInt("minutes")?.takeIf { it>0 }?.let { "$it min" }
+    val genre=data?.optString("genres")?.substringBefore(" · ")?.takeIf { it.isNotBlank() }
+    return listOfNotNull(data?.optInt("year")?.takeIf { it>0 } ?: file.year,
+        length ?: genre ?: p.label("Movie","Película")).joinToString("  ·  ")
+}
+
 @Composable
-internal fun WideTile(name:String,saved:Boolean,width:Dp,selected:Boolean=false,
+internal fun WideTile(name:String,saved:Boolean,width:Dp,info:String,selected:Boolean=false,
                       preview:()->Unit={},open:()->Unit,art:@Composable ()->Unit) {
-    var focused by remember { mutableStateOf(false) }
     val interaction=remember { MutableInteractionSource() }
     val hover by interaction.collectIsHoveredAsState()
+    val pressed by interaction.collectIsPressedAsState()
+    var focused by remember { mutableStateOf(false) }
     val active=focused || hover
-    LaunchedEffect(active) { if(active) preview() }
-    val scale by animateFloatAsState(if(active) 1.075f else 1f,tween(165),label="Tile focus")
-    Box(Modifier.width(width).aspectRatio(16/9f).zIndex(if(active) 1f else 0f)
+    val expanded=active || selected || pressed
+    val latestPreview by rememberUpdatedState(preview)
+    LaunchedEffect(active) {
+        if(active) {
+            kotlinx.coroutines.delay(110)
+            latestPreview()
+        }
+    }
+    val scale by animateFloatAsState(when { pressed->.98f; active->1.075f; selected->1.025f; else->1f },
+        tween(if(pressed) 85 else 210),label="Tile focus")
+    val shape=RoundedCornerShape(8.dp)
+    Box(Modifier.width(width).aspectRatio(16/9f).zIndex(if(active) 2f else if(selected) 1f else 0f)
         .graphicsLayer { scaleX=scale;scaleY=scale }
-        .clip(corners).background(colors.surfaceVariant)
-        .border(2.dp,when {active->Color.White; selected->colors.secondary; else->Color.Transparent},corners)
-        .onFocusChanged { focused=it.isFocused }.hoverable(interaction).clickable(onClick=open)) {
+        .clip(shape).background(colors.surfaceVariant)
+        .border(2.dp,when {active->Color.White; selected->colors.secondary; else->Color.Transparent},shape)
+        .onFocusChanged { focused=it.isFocused }
+        .clickable(interactionSource=interaction,indication=null,onClick=open)) {
         art()
-        PosterLabel(name,saved)
+        Box(Modifier.matchParentSize().background(Brush.verticalGradient(
+            .12f to Color.Transparent,.50f to Color.Black.copy(.24f),
+            .79f to Color.Black.copy(.74f),1f to Color.Black.copy(.94f))))
+        Column(Modifier.align(Alignment.BottomStart).padding(horizontal=10.dp,vertical=7.dp)) {
+            Text(name,style=fonts.labelLarge,fontWeight=FontWeight.Bold,color=Color.White,
+                maxLines=1,overflow=TextOverflow.Ellipsis)
+            AnimatedVisibility(visible=expanded) {
+                Text(info,style=fonts.labelSmall,color=Color.White.copy(.90f),
+                    maxLines=1,overflow=TextOverflow.Ellipsis)
+            }
+        }
+        if(saved) Icon(Icons.Default.Check,null,Modifier.align(Alignment.TopEnd).padding(6.dp)
+            .background(colors.primary,RoundedCornerShape(20.dp)).padding(3.dp).size(14.dp),tint=Color.White)
     }
 }
 
@@ -261,12 +300,12 @@ private fun Related(model:LibraryModel,p:Preferences,show:LocalShow,shows:List<L
     LazyVerticalGrid(GridCells.Adaptive(155.dp),contentPadding=PaddingValues(inset),
         verticalArrangement=Arrangement.spacedBy(16.dp),horizontalArrangement=Arrangement.spacedBy(14.dp)) {
         items(relatedShows,key={it.id}) { other ->
-            WideTile(other.name,other.id in p.saved,300.dp,open={open(other.id)}) {
+            WideTile(other.name,other.id in p.saved,300.dp,other.tileInfo(p),open={open(other.id)}) {
                 ShowArt(model,p,other,Modifier.fillMaxSize())
             }
         }
         items(relatedMovies,key={it.id}) { movie ->
-            WideTile(movie.name,movie.id in p.saved,300.dp,open={film(movie.id)}) {MovieArt(model,p,movie)}
+            WideTile(movie.name,movie.id in p.saved,300.dp,movie.tileInfo(p),open={film(movie.id)}) {MovieArt(model,p,movie)}
         }
     }
 }

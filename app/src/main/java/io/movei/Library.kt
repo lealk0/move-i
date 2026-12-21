@@ -293,8 +293,8 @@ private fun Settings(p: Preferences,change: (Preferences)->Unit,online:MetadataM
         ToggleRow(p.label("Featured banner","Portada destacada"),p.banner) {change(p.copy(banner=!p.banner))}
         ToggleRow(p.label("Large posters","Pósteres grandes"),p.large) {change(p.copy(large=!p.large))}
         ToggleRow(p.label("Hide spoilers for unseen episodes","Ocultar detalles de episodios pendientes"),p.spoilers) {change(p.copy(spoilers=!p.spoilers))}
-        Text(p.label("Move-i 1.0.0-alpha10 • Local library\nFictional titles and original illustrations. Your list and watched status stay on this device.",
-            "Move-i 1.0.0-alpha10 • Biblioteca local\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
+        Text(p.label("Move-i 1.0.0-alpha11 • Local library\nFictional titles and original illustrations. Your list and watched status stay on this device.",
+            "Move-i 1.0.0-alpha11 • Biblioteca local\nTítulos ficticios e ilustraciones originales. Tu lista y el historial se guardan en este dispositivo."),
             Modifier.padding(edge),color=palette.onSurfaceVariant,style=type.bodyMedium)
     }
 }
@@ -371,14 +371,24 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
         })
     }
     editing?.let { f -> MatchDialog(f,cards[f.key],p,model.online) {editing=null} }
-    LaunchedEffect(index) {
-        if(rail.layoutInfo.visibleItemsInfo.none { it.index==index }) rail.scrollToItem(index)
-    }
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide=maxWidth>maxHeight
-        val cardWidth=if(wide) (maxHeight*.37f).coerceIn(116.dp,192.dp)
-            else (maxWidth*if(p.large) .72f else .57f).coerceIn(168.dp,296.dp)
-        val heroHeight=if(wide) (maxHeight-if(shows.size>1) cardWidth*9/16+20.dp else 0.dp).coerceAtLeast(header+226.dp)
+        val spacing=if(wide) 16.dp else 12.dp
+        // Reserve enough height for the hero controls and leave a hint of the next tile.
+        val target=if(wide) ((maxHeight-header-234.dp)*16/9).coerceIn(144.dp,252.dp)
+            else if(p.large) 280.dp else 220.dp
+        val room=(maxWidth-edge).coerceAtLeast(120.dp)
+        val whole=kotlin.math.round((room.value/(target+spacing).value)-.38f).toInt().coerceAtLeast(1)
+        val cardWidth=((room-spacing*whole)/(whole+.38f)).coerceIn(144.dp,target)
+        LaunchedEffect(pager.settledPage,cardWidth,shows.size) {
+            val selected=pager.settledPage.coerceIn(shows.indices)
+            val layout=rail.layoutInfo
+            val item=layout.visibleItemsInfo.firstOrNull { it.index==selected }
+            if(item==null || item.offset<0 || item.offset+item.size>layout.viewportEndOffset-layout.afterContentPadding) {
+                rail.animateScrollToItem(selected)
+            }
+        }
+        val heroHeight=if(wide) (maxHeight-if(shows.size>1) cardWidth*9/16+24.dp else 0.dp).coerceAtLeast(header+210.dp)
             else ((maxHeight-header)*.66f).coerceIn(335.dp,550.dp)+header
         val available=heroHeight-header
         // Ease into the exact shelf color before the artwork ends. Keep the
@@ -386,9 +396,9 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
         val shelfColor=palette.background
         val bottomFade=remember(shelfColor) {
             Brush.verticalGradient(
-                .54f to shelfColor.copy(alpha=0f),
-                .60f to shelfColor.copy(alpha=.05f),
-                .68f to shelfColor.copy(alpha=.23f),
+                .43f to shelfColor.copy(alpha=0f),
+                .55f to shelfColor.copy(alpha=.06f),
+                .66f to shelfColor.copy(alpha=.25f),
                 .76f to shelfColor.copy(alpha=.50f),
                 .84f to shelfColor.copy(alpha=.77f),
                 .92f to shelfColor.copy(alpha=.95f),
@@ -415,11 +425,16 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                     val overview=data?.optString("summary").orEmpty()
                     Box(Modifier.fillMaxSize().graphicsLayer {
                         val shift=kotlin.math.abs(pager.currentPage-page+pager.currentPageOffsetFraction)
-                        alpha=1f-.34f*shift.coerceIn(0f,1f)
+                        alpha=1f-.48f*shift.coerceIn(0f,1f)
                     }) {
-                        ShowArt(model,p,show,Modifier.fillMaxSize())
+                        ShowArt(model,p,show,Modifier.fillMaxSize().graphicsLayer {
+                            val distance=kotlin.math.abs(pager.currentPage-page+pager.currentPageOffsetFraction)
+                            scaleX=1f+.045f*distance.coerceIn(0f,1f)
+                            scaleY=scaleX
+                        })
                         Box(Modifier.fillMaxSize().background(if(wide) Brush.horizontalGradient(
-                            0f to Color.Black.copy(.92f),.32f to Color.Black.copy(.73f),.76f to Color.Transparent)
+                            0f to Color.Black.copy(.90f),.26f to Color.Black.copy(.76f),
+                            .48f to Color.Black.copy(.49f),.66f to Color.Black.copy(.12f),.82f to Color.Transparent)
                             else Brush.verticalGradient(0f to Color.Transparent,.30f to Color.Transparent,.63f to Color.Black.copy(.74f),.97f to Color.Black)))
                         Box(Modifier.matchParentSize().background(bottomFade))
                         Column(Modifier.align(if(wide) Alignment.CenterStart else Alignment.BottomStart)
@@ -440,7 +455,7 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                                     else l("Add artwork and descriptions","Añadir portada y sinopsis"))
                             }
                             Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(10.dp)) {
-                                Button({open(show.id)},Modifier.height(48.dp).widthIn(min=136.dp),
+                                Button({open(show.id)},Modifier.height(48.dp).widthIn(min=122.dp),
                                     shape=RoundedCornerShape(12.dp),colors=ButtonDefaults.buttonColors(Color.White,Color.Black),
                                     contentPadding=PaddingValues(horizontal=18.dp)) {
                                     Icon(Icons.Default.List,null,Modifier.size(21.dp))
@@ -449,8 +464,8 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                                 }
                                 ListButton(model,p,show.id)
                                 FilledIconButton({info=show.id},Modifier.size(48.dp),
-                                    colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.White.copy(.16f),contentColor=Color.White)) {
-                                    Icon(Icons.Default.Info,l("Details","Ficha"))
+                                    colors=IconButtonDefaults.filledIconButtonColors(containerColor=Color.White.copy(.12f),contentColor=Color.White)) {
+                                    Icon(Icons.Default.Info,l("Details","Ficha"),Modifier.size(20.dp))
                                 }
                             }
                             if(!compact) PositionDots(page,shows.size)
@@ -463,13 +478,13 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                     Text(l("Your library","Tu biblioteca"),Modifier.weight(1f),style=type.titleLarge,fontWeight=FontWeight.Bold)
                     Text(shows.size.toString(),style=type.labelLarge,color=palette.secondary)
                 }
-                LazyRow(state=rail,contentPadding=PaddingValues(horizontal=edge,vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(12.dp)) {
+                LazyRow(state=rail,contentPadding=PaddingValues(horizontal=edge,vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(spacing)) {
                     itemsIndexed(shows,key={_,s->s.id}) { i,show ->
                         val selected=show.id==current.id
                         fun preview() {
-                            if(i!=pager.currentPage) scope.launch { pager.animateScrollToPage(i) }
+                            if(i!=pager.currentPage) scope.launch { pager.animateScrollToPage(i,animationSpec=tween(300)) }
                         }
-                        WideTile(show.name,show.id in p.saved,cardWidth,selected,::preview,{
+                        WideTile(show.name,show.id in p.saved,cardWidth,show.tileInfo(p),selected,::preview,{
                             if(selected) open(show.id)
                             else { preview(); scope.launch { scroll.animateScrollToItem(0) } }
                         }) { ShowArt(model,p,show,Modifier.fillMaxSize()) }
@@ -478,9 +493,9 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
             }
             if(movies.isNotEmpty()) item {
                 Text(l("Movies","Películas"),Modifier.padding(horizontal=edge,vertical=8.dp),style=type.titleMedium,fontWeight=FontWeight.Bold)
-                LazyRow(contentPadding=PaddingValues(horizontal=edge,vertical=10.dp),horizontalArrangement=Arrangement.spacedBy(gap)) {
+                LazyRow(contentPadding=PaddingValues(horizontal=edge,vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(spacing)) {
                     items(movies,key={it.id}) { movie ->
-                        WideTile(movie.name,movie.id in p.saved,cardWidth,open={ film(movie.id) }) {
+                        WideTile(movie.name,movie.id in p.saved,cardWidth,movie.tileInfo(p),open={ film(movie.id) }) {
                             MovieArt(model,p,movie)
                         }
                     }
