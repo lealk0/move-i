@@ -17,3 +17,7 @@ Keep logical titles distinct from physical SAF document URIs. A directory grant 
 - Relaunch after changing language and poster size. Verify that preferences persist and no artwork requests go online.
 
 Device testing is outstanding. Automated checks cover the JVM models and resource compilation, not physical controller or dual-screen behavior.
+
+## Alpha 03
+
+Storage opens Room schema 2 with an additive migration. The metadata table keys each JSON payload by root URI and document ID. MetadataModel serializes provider tasks on IO. Tmdb implements Provider with injectable JSON and image transports. TmdbNetwork limits response size, keeps authorization on the API host and saves completed artwork in the private files directory. Coil loads only local files and the attribution asset. TokenStore keeps AES-GCM ciphertext in private preferences and the key in Android Keystore.

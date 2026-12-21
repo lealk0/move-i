@@ -107,7 +107,10 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
     val valid=title.isNotBlank() && '/' !in title && '\\' !in title &&
         (!tv || (q.season!=null && q.season in 0..999 && q.episodes.isNotEmpty() &&
             q.episodes.size==numbers.split(',').size && q.episodes.all { it in 1..9999 }))
-    if(settings) Credentials(p,online) { settings=false }
+    if(settings) {
+        Credentials(p,online) { settings=false }
+        return
+    }
     AlertDialog(onDismissRequest=close,confirmButton={TextButton(close) { Text(l("Close","Cerrar")) }},
         text={
             LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp)) {
@@ -118,7 +121,10 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
                         Artwork(online,data.optString("background"),Modifier.fillMaxWidth().aspectRatio(16/9f))
                         Text(listOf(data.optString("year"),data.optString("genres")).filter { it.isNotEmpty() }.joinToString(" · "),
                             color=MaterialTheme.colorScheme.secondary)
+                        val minutes=data.optInt("minutes")
+                        if(minutes>0) Text("$minutes min",style=MaterialTheme.typography.labelLarge)
                         Text(data.optString("summary"))
+                        if(state.busy || state.message<0 || state.message>=400) ProviderStatus(p,online)
                     }
                     val eps=data.getJSONArray("episodes")
                     items(eps.length()) { index ->
@@ -126,6 +132,7 @@ fun MatchDialog(file:LocalVideo,card:Card?,p:Preferences,online:MetadataModel,cl
                         Column {
                             if(!p.spoilers) Artwork(online,ep.optString("still"),Modifier.fillMaxWidth().aspectRatio(16/9f))
                             Text("S"+data.optInt("season")+" E"+ep.optInt("number")+" · "+ep.optString("title"))
+                            if(ep.optInt("minutes")>0) Text(ep.optInt("minutes").toString()+" min",style=MaterialTheme.typography.labelSmall)
                             if(!p.spoilers) Text(ep.optString("summary"),style=MaterialTheme.typography.bodySmall)
                         }
                     }

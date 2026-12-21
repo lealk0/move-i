@@ -258,7 +258,11 @@ private fun LocalShelf(model:LibraryModel,p:Preferences) {
                         if(poster.isBlank()) Text(card.title) else Artwork(model.online,poster,Modifier.fillMaxSize())
                     }
                     Text(card.title,maxLines=1,overflow=TextOverflow.Ellipsis,style=type.titleSmall)
-                    if(card.series) Text("S"+card.data.optInt("season")+" · E"+file.episodes,color=palette.secondary)
+                    if(card.series) {
+                        val eps=card.data.getJSONArray("episodes")
+                        val nums=(0 until eps.length()).joinToString(", ") { eps.getJSONObject(it).optInt("number").toString() }
+                        Text("S"+card.data.optInt("season")+" · E"+nums,color=palette.secondary)
+                    }
                 }
             }
         }

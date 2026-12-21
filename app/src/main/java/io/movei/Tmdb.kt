@@ -103,7 +103,8 @@ class Tmdb(
     }
 }
 
-class TmdbNetwork(private val token:String,private val language:String,private val dir:File) {
+class TmdbNetwork(private val token:String,private val language:String,private val dir:File,
+    private val http:OkHttpClient=client) {
     companion object {
         private val client=OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .callTimeout(18,TimeUnit.SECONDS).build()
@@ -111,7 +112,7 @@ class TmdbNetwork(private val token:String,private val language:String,private v
     }
     private suspend fun bytes(request:Request,limit:Int):ByteArray {
         delay(150)
-        val data=client.newCall(request).execute().use { response ->
+        val data=http.newCall(request).execute().use { response ->
             if(!response.isSuccessful) throw ProviderFailure(response.code)
             val source=response.body?.source() ?: throw IOException()
             if(source.request(limit.toLong()+1)) throw IOException()

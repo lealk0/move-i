@@ -8,3 +8,7 @@
 # 1.0.0-alpha02
 
 Open Files / Archivos from the header. Choose a directory through Android's document picker. The new local index uses Room and reads names in nested folders on an IO dispatcher, separate from demo favorites. Reopen the app or tap Rescan to check storage again. Forget releases access and removes index rows only. This build does not play files or fetch metadata.
+
+# 1.0.0-alpha03
+
+Opt-in TMDB searches, encrypted read token, review and manual matching, episode-specific stills, offline metadata and artwork, local home shelf, Room migration 1 → 2. No playback yet.
