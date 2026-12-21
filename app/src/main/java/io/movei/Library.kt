@@ -436,6 +436,22 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
         val heroHeight=if(wide) (maxHeight-if(shows.size>1) 70.dp else 0.dp).coerceAtLeast(header+226.dp)
             else ((maxHeight-header)*.66f).coerceIn(335.dp,550.dp)+header
         val available=heroHeight-header
+        // Ease into the exact shelf color before the artwork ends. Keep the
+        // fade behind text, buttons and posters, even while swiping.
+        val shelfColor=palette.background
+        val bottomFade=remember(shelfColor) {
+            Brush.verticalGradient(
+                .54f to shelfColor.copy(alpha=0f),
+                .60f to shelfColor.copy(alpha=.05f),
+                .68f to shelfColor.copy(alpha=.23f),
+                .76f to shelfColor.copy(alpha=.50f),
+                .84f to shelfColor.copy(alpha=.77f),
+                .92f to shelfColor.copy(alpha=.95f),
+                .96f to shelfColor.copy(alpha=.992f),
+                .985f to shelfColor,
+                1f to shelfColor
+            )
+        }
         val compact=available<335.dp
         val logoHeight=if(wide) (available*.39f).coerceIn(80.dp,184.dp)
             else (available*.32f).coerceIn(104.dp,156.dp)
@@ -460,7 +476,7 @@ private fun SeriesBrowser(model:LibraryModel,p:Preferences,shows:List<LocalShow>
                         Box(Modifier.fillMaxSize().background(if(wide) Brush.horizontalGradient(
                             0f to Color.Black.copy(.92f),.32f to Color.Black.copy(.73f),.76f to Color.Transparent)
                             else Brush.verticalGradient(0f to Color.Transparent,.30f to Color.Transparent,.63f to Color.Black.copy(.74f),.97f to Color.Black)))
-                        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(.65f to Color.Transparent,1f to Color.Black.copy(.85f))))
+                        Box(Modifier.matchParentSize().background(bottomFade))
                         Column(Modifier.align(if(wide) Alignment.CenterStart else Alignment.BottomStart)
                             .widthIn(min=316.dp).fillMaxWidth(if(wide) .59f else 1f).padding(top=header)
                             .padding(horizontal=edge,vertical=if(compact) 5.dp else 12.dp),

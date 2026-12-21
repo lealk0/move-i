@@ -39,3 +39,7 @@ Filename-first search, calendar seasons, per-folder auto-scrape, manual confirma
 - Highlight episodes, saving and an expandable overview on local shows. Open the overview for artwork management and TMDB. Keep horizontal and vertical browsing positions when returning.
 - Use the local catalog across Movies, Series, My list and Search after indexing. Search includes episode titles, year and genre. Save series and films on the device.
 - Refresh panel spacing, artwork contrast, title pagination and navigation. Playback and automatic watch progress remain pending.
+
+# 1.0.0-alpha09
+
+- Blend the bottom of the series preview into the shelf with a gradual fade that reaches the theme background before the image ends. Keep the foreground controls and episode thumbnails sharp.
