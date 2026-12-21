@@ -44,9 +44,10 @@ assert find("Optional · Disconnected")
 adb("shell","input","keyevent","4")
 capture("library")
 tap("Add folder")
-if not find("MoveTest",attempts=1):
+if not find("MoveTest|Files on sdk_gphone.*|Files on Pixel.*",attempts=4):
     tap("Show roots|Open navigation drawer|Show navigation drawer")
     tap("sdk_gphone.*|Android SDK built for.*|Pixel 5|Internal storage|Android SDK.*")
+time.sleep(2)
 for _ in range(4):
     if find("MoveTest",True,1):
         break
